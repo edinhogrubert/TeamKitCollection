@@ -1,0 +1,15 @@
+# Dependências e artefatos gerados do frontend
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Variáveis de ambiente locais e segredos
+.env
+.env.*
+!.env.example
+
+# Logs e arquivos locais de editor/ferramentas
+*.local
+*.log
+.DS_Store
