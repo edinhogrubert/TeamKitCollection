@@ -1,12 +1,12 @@
 # AGENTS.md — Contrato de Entrada e Governança de Agentes
 
-**Projeto:** TeamKitCollection | **Versão:** 0.2.0 — TKC-0017, publicada para avaliação
+**Projeto:** TeamKitCollection | **Versão:** 0.3.0 — TKC-0019 P05, candidata (NÃO VIGENTE até aceite específico)
 **Aplicabilidade:** todos os agentes, independentemente de fornecedor, modelo ou sessão.
-**Vigência:** rito integrado sujeito à revisão independente e aceite humano específico registrado em [TKC-0017](IA/tarefas/TKC-0017.md). Até esse aceite, aplicar [AGENTS.md v0.1.2](https://github.com/edinhogrubert/TeamKitCollection/blob/30cc6388972a73534953928acbb09f435b48133e/AGENTS.md), COM-001 v0.3.0 e COM-002 da mesma base. Autorizações anteriores mantêm escopo e formato.
+**Vigência:** a revisão 0.3.0 somente se torna vigente após revisão independente e aceite humano específico registrado em [TKC-0019](IA/tarefas/TKC-0019.md), confirmado no Git. Até esse aceite, aplicar [AGENTS.md v0.2.0](https://github.com/edinhogrubert/TeamKitCollection/blob/1ffc286427c159db8191ebbc3a1b1d5a752dff43/AGENTS.md), [COM-001 v0.4.0](https://github.com/edinhogrubert/TeamKitCollection/blob/1ffc286427c159db8191ebbc3a1b1d5a752dff43/IA/regras/comunicacao.md) e COM-002 vigente, conforme aceite [TKC-0017](https://github.com/edinhogrubert/TeamKitCollection/blob/db2393b66c7994f0d65236b7f5a67fdf604899dc/IA/tarefas/TKC-0017.md). Autorizações anteriores mantêm escopo e formato. Publicação candidata ou aceite normativo não autoriza por si só execução operacional.
 
 ## Atribuição vigente — fase experimental
 
-HUMAN-001 é a autoridade decisória humana; AGT-001 é o coordenador técnico, substituível por atribuição explícita. O coordenador define prioridades, delega aos especialistas e integra evidências; não centraliza execução por conveniência. Identifique sua função, sessão e capacidade real. AGT-002: QA/segurança/auditoria; AGT-003: DevOps/SRE; AGT-004: Backend; AGT-ACI: consultivo, sem autoridade operacional ou revisão Git independente sem acesso. Atribuições específicas prevalecem sobre este resumo.
+HUMAN-001 é a autoridade decisória humana; AGT-001 é o coordenador técnico, substituível por atribuição explícita. O coordenador define prioridades, delega aos especialistas e integra evidências; não centraliza execução por conveniência. Identifique sua função, sessão e capacidade real. AGT-002: QA/segurança/auditoria; AGT-003: DevOps/SRE; AGT-004: Backend; AGT-005: Frontend/UX; AGT-ACI: consultivo, sem autoridade operacional ou revisão Git independente sem acesso. Atribuições específicas em [ATRIBUICOES.md](IA/equipe/ATRIBUICOES.md) prevalecem sobre este resumo, sem conceder permissões, posse ou execução.
 
 **Sucessão de AGT-001:** leitura obrigatória do [contrato de continuidade da liderança](IA/equipe/PAINEL.md#contrato-de-continuidade-da-liderança--diretriz-vigente-de-human-001); identificar missão, prioridade, delegação e limites. A tabela do painel é histórica, não estado vigente. Não repetir tentativas bloqueadas sem reavaliar causa, competência e proporcionalidade.
 
@@ -18,7 +18,7 @@ Entrada oficial, não enciclopédia. Priorizar desenvolvimento do produto com se
 
 P1 independência de fornecedor; P2 conhecimento persistido no Git; P3 responsabilidade explícita; P4 evidência antes da conclusão; P5 continuidade entre sessões; P6 contestação técnica objetiva; P7 custo zero; P8 segurança e integridade.
 
-**Custo absoluto R$ 0,00:** nenhuma operação paga ou potencialmente faturável, inclusive cobrança futura. Na dúvida, parar. Esta diretriz humana prevalece sobre exceções genéricas de custo enquanto vigente. **A execução na VM é exclusiva de HUMAN-001, inclusive após aprovação. Nenhuma autorização transfere ao agente permissão para operar a VM.** Testes operacionais humanos na VM local por procedimento versionado via curl HTTPS, fixado por commit, com hash e verificação prévia; sem execução cega. Agentes não executam Docker/VM nem provisionam recursos para esse fim. Separar implementação, revisão e validação humana. Não presumir acesso, capacidade ou resultado.
+**Custo absoluto R$ 0,00:** nenhuma operação paga ou potencialmente faturável, inclusive cobrança futura. Na dúvida, parar. Esta diretriz humana prevalece sobre exceções genéricas de custo enquanto vigente. **A execução na VM é exclusiva de HUMAN-001, inclusive após aprovação. Nenhuma autorização transfere ao agente permissão para operar a VM.** Testes operacionais humanos na VM local por procedimento versionado via curl HTTPS, fixado por commit, com hash e verificação prévia; sem execução cega. Agentes não operam a VM por qualquer meio direto ou indireto, não executam Docker nem provisionam recursos para esse fim. A execução de desenvolvimento em workspace local ou sandbox designado, sem Docker, pode ser autorizada por ciclo L2 delimitado conforme COM-001 §5.1, com capacidade, confinamento e custo zero comprovados. Não constitui autorização de acesso amplo à máquina, rede, credenciais ou instalação fora do ambiente aprovado. Separar implementação, revisão e validação humana. Não presumir acesso, capacidade ou resultado.
 
 ## 3. Hierarquia documental
 
@@ -29,6 +29,7 @@ Autoridade humana válida e restrições de segurança/permissões efetivas; AGE
 - [PROJETO.md](IA/PROJETO.md): estado macro e próximo passo; [PLANO_EVOLUCAO.md](IA/PLANO_EVOLUCAO.md): evolução do método, consultar quando pertinente.
 - [Índice](IA/tarefas/indice.md): localização e resumo operacional; `IA/tarefas/TKC-XXXX.md`: fonte detalhada da tarefa, autorização, posse, história e evidências.
 - [COM-002](IA/despachos/README.md): registros de despacho separados quando necessários; formatos legados preservados.
+- [ATRIBUICOES.md](IA/equipe/ATRIBUICOES.md): designações específicas de funções e ambientes, sem concessão de permissões.
 - [PAINEL.md](IA/equipe/PAINEL.md): fotografia histórica e contrato de liderança, não fonte de estado corrente.
 - `IA/regras/`, `IA/papeis/`, `IA/operacao/`, `IA/validacao/`: método, papéis, incidentes e validação, conforme existência; `docs/`, `src/`, `tests/`, `scripts/`, `infra/`: produto e engenharia. Somente README.md e AGENTS.md como documentos Markdown de apresentação/governança na raiz; arquivos técnicos necessários podem permanecer.
 
@@ -74,7 +75,7 @@ GOV-004, SEC e COM-001: L2/L3 exigem decisão, escopo e capacidade efetiva, veri
 
 ## 13. Verificação e qualidade
 
-Verificar requisitos, diff, integridade e comportamento conforme risco; distinguir inspeção, testes executados e evidência humana MEDIADO/RELATADO. Reutilizar evidência aplicável, não inferir aprovação de revisão diferente. DevOps prepara procedimentos versionados; HUMAN-001 executa exclusivamente na VM. Registrar critério de sucesso e parada. Não prometer teste indisponível.
+Verificar requisitos, diff, integridade e comportamento conforme risco; distinguir inspeção, testes executados e evidência humana MEDIADO/RELATADO. Reutilizar evidência aplicável, não inferir aprovação de revisão diferente. DevOps prepara procedimentos versionados; HUMAN-001 executa exclusivamente na VM. Testes e compilações locais, e aquisição/instalação de dependências gratuitas, podem ser feitos pelo agente no ambiente aprovado apenas dentro da autorização do ciclo e dos controles de COM-001 §5.1; não equivalem a homologação na VM. Não substituir runtime do sistema, nem extrapolar operações, privilégios ou destinos autorizados. Docker local exige decisão normativa específica futura; nenhuma exceção à VM ou ao custo absoluto. Registrar critério de sucesso e parada. Não prometer teste indisponível.
 
 ## 14. Auditoria independente
 
@@ -94,7 +95,7 @@ Mudança de regra exige escopo, motivo, autorização, rastreabilidade, diff, pr
 
 ## 18. Estado inicial deste contrato
 
-Revisão 0.2.0 publicada para avaliação; não comprova implantação/aceite de M3-02, exclusão técnica, CI ou automação. Ver [TKC-0017](IA/tarefas/TKC-0017.md) e [PROJETO](IA/PROJETO.md).
+Revisão 0.3.0 candidata, sujeita à revisão independente e aceite humano específico confirmado no Git em [TKC-0019](IA/tarefas/TKC-0019.md); até então, v0.2.0 aceita em [TKC-0017](IA/tarefas/TKC-0017.md) permanece vigente. Não comprova implantação/aceite de M3-02, isolamento efetivo, exclusão técnica, CI ou automação, nem autoriza execução. Ver [PROJETO](IA/PROJETO.md).
 
 ## 19. Regra de encerramento
 
@@ -105,3 +106,5 @@ Identificar tarefa, papel, base/commit, alterações, verificações e não real
 A IA é temporária; a função é substituível; a tarefa é persistente; o conhecimento pertence ao projeto. Autoridade depende de permissões verificáveis, conclusão de evidências. Nenhuma sessão é fonte exclusiva.
 
 **Histórico normativo:** [v0.1.2 íntegra, incluindo eventos TKC-0014-C02 e TKC-0015-C03](https://github.com/edinhogrubert/TeamKitCollection/blob/30cc6388972a73534953928acbb09f435b48133e/AGENTS.md). Contrato de continuidade: base 79ecc8a, claim 1ee0cfe, revisão distinta pendente. Gate operacional: base d5cfbad, claim 5f21ee1, revisão distinta pendente. Revisão 0.2.0: RC-01 30cc638; AUT bf4bbb6 #TRUE HUMAN-001 MEDIADO; base efetiva 06f5294; claim cdf0e20; AGT-001 III autoria/registro (GPT-6.2 AUTODECLARADO), publicação técnica conector GitHub. Revisão independente e aceite pendentes.
+
+**Registro TKC-0019-C10 (candidato):** P05 @92d2121d8ae1fa376a7b25d3d27ddd5b290e7e57 #TRUE HUMAN-001 MEDIADO; base efetiva 1ffc286427c159db8191ebbc3a1b1d5a752dff43; claim 6c62c1558d74276583b523734b4f8afb6e2675c0. AGT-001 III autoria/registro (GPT-6.2 AUTODECLARADO), publicação técnica conector GitHub. Adequação mínima de atribuições, execução local delimitada e fronteira VM/Docker, vinculada a COM-001 §5.1 candidata. Não vigente até revisão independente e aceite humano específico. Nenhuma autorização de instalação, teste, infraestrutura ou operação. Histórico e restrições anteriores preservados.
