@@ -1,0 +1,24 @@
+# Atribuições vigentes — TeamKitCollection
+
+**Formalização documental:** TKC-0019 C09, decisão HUMAN-001 MEDIADO, após P01–P04 (auditoria @fb0a315). [Registro da decisão e evidências](../tarefas/TKC-0019.md). Esta é a fonte das atribuições específicas, não uma concessão de acesso, posse ou execução. AGENTS.md e GOV/SEC/COM vigentes prevalecem quanto à segurança; o PAINEL.md permanece histórico e conserva o contrato de continuidade da liderança.
+
+| Identificação | Função | Ambiente designado |
+|---|---|---|
+| HUMAN-001 | Autoridade final; operação e homologação na VM | Humano, acesso SSH exclusivo |
+| AGT-001 III | Coordenação técnica, arquitetura, prioridades, delegação e integração | ChatGPT, sessão de liderança |
+| AGT-002 | QA, segurança e auditoria independente, inclusive da liderança | ChatGPT, sessão distinta |
+| AGT-003 | DevOps/SRE; ambientes, scripts, reprodução independente e empacotamento | Codex, máquina mãe, `/home/grubert/TeamKitCollection/TeamKitCollection-codex` |
+| AGT-004 | Backend/API, regras de negócio, contratos e testes unitários | Antigravity, máquina mãe, `/home/grubert/TeamKitCollection/TeamKitCollection` |
+| AGT-005 | Frontend/UX; fontes portáteis, mocks e interface | Google AI Studio, sandbox nativo |
+| AGT-ACI | Consultoria crítica, sem execução nem autoridade operacional | Claude |
+
+## Limites e continuidade
+
+- Designação funcional não confirma capacidade, instalação, segurança, posse, presença ou produtividade; caminhos são designados, não garantidos existentes ou isolados. Modelos e sessões são autodeclarados quando aplicável. Preservar autoria histórica; a liderança fornece contexto pelo Git, sem migração de chats. Nenhuma autorização antiga é transferida automaticamente.
+- GitHub é canal oficial: HUMAN-001 encaminha referência versionada e decisão aplicável; agente consulta tarefa e publica retorno no escopo autorizado; liderança lê diretamente. Sem comunicação automática. Na impossibilidade de publicação, registrar bloqueio preciso, sem inventar SHA.
+- Custo absoluto R$ 0,00, inclusive cobrança futura; dúvida implica parada. VM exclusivamente HUMAN-001, sem SSH operacional direto ou indireto por agente; procedimentos humanos por curl HTTPS fixado por commit e hash, verificados antes de executar.
+- Separar diretórios, identidades e permissões efetivas; não tratar clones como sandbox. A autonomia local ampliada, instalações, Docker, configuração de segurança e infraestrutura **não foram liberados por esta formalização**. Aplicar normas e escopos atuais até revisão e aceite específicos; cada agente confirma capacidade real na atribuição. Não herdar credenciais, acesso a outro clone ou aprovação de saída de sandbox.
+- AGT-003 não opera a VM; prepara procedimentos e, quando houver autorização local válida e controles comprovados, reproduz builds em ambiente aprovado. AGT-004 mantém contratos HTTP e código backend, sem substituir Python do sistema. AGT-005 mantém wrapper de preview e runtime AI Studio fora do Git; fonte oficial somente caminhos de produto autorizados, sem segredos ou dependência de serviços do sandbox em produção. AGT-002 não implementa e audita a mesma entrega.
+- Avaliação experimental em dois incrementos reais: esforço, intervenções humanas, retrabalho, capacidade efetiva, qualidade e custo quando medidos; senão NÃO MEDIDO. Não presumir superioridade de fornecedor. Sem promoção automática de M3-02.
+
+**Entrada para novo chat:** HUMAN-001 atribui a função; agente lê AGENTS.md, este registro, PROJETO.md, índice e tarefa pertinente; declara capacidade, limitações e identidade funcional. Aguardar atribuição versionada e decisão aplicável antes de modificar. O conhecimento está no Git, não nas conversas anteriores.
