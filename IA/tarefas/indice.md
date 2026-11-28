@@ -27,7 +27,7 @@
 | TKC-0020 | Preparação dos ambientes de desenvolvimento e inventário Backend | PENDENTE — P01 publicada | NENHUM — C01 ENTREGUE | `IA/tarefas/TKC-0020.md` | P01 `d03d953`; AGT-003; Plano de isolamento e aquisição humana |
 | TKC-0021 | Primeiro incremento Frontend portátil — estado do sistema | PENDENTE — P01 publicada | NENHUM — C01 ENTREGUE | `IA/tarefas/TKC-0021.md` | P01 `7ed2e5a`; AGT-005; Fontes do primeiro incremento; sem build |
 | TKC-0022 | Preparação da retomada BE-001 e desenvolvimento Backend | PENDENTE — P01 publicada | NENHUM — C01 ENTREGUE | `IA/tarefas/TKC-0022.md` | P01 `74b5c48`; AGT-004; Plano de lock BE-001; sem reabrir 0018 |
-| TKC-0023 | QA — critérios de validação das entregas de produto | PENDENTE — P01 publicada | NENHUM — C01 ENTREGUE | `IA/tarefas/TKC-0023.md` | P01 `712e15f`; AGT-002; Matriz QA; revisão de entregas posterior |
+| TKC-0023 | QA — critérios de validação das entregas de produto | EM_EXECUCAO — P01 matriz documental QA | AGT-002 — C02 | `IA/tarefas/TKC-0023.md` | P01 `712e15f` #TRUE; claim C02; sem execução operacional |
 | TKC-0024 | Consultoria transversal — prioridades e riscos de integração | PENDENTE — P01 publicada | NENHUM — C01 ENTREGUE | `IA/tarefas/TKC-0024.md` | P01 `078a847`; AGT-ACI; Consulta sem escrita; mediação se necessária |
 | M1-REVISAO | Revisão documental M1 e auditoria D2/D5–D8 | EM_ANDAMENTO (macro) | NÃO ATRIBUÍDO NESTE ÍNDICE | `IA/PROJETO.md` | Linha informativa: **não constitui reivindicação de posse**; Bloco 3 já publicado, auditoria dirigida pendente |
 | M3-01 | Especificar COM-001 e iniciar índice | CONCLUÍDO (documental) | NENHUM | `IA/regras/comunicacao.md` | Contrato publicado e verificado; bloqueio atômico e ensaios operacionais pendentes |
