@@ -43,3 +43,10 @@ Esta ordem é despachada somente por AGT-001; AGT-004 deve primeiro confirmar de
 Esta ordem é para tornar testes possíveis, não para aprovar código de backend ou infraestrutura de produção. AGT-002 audita evidências após LAB_OK; AGT-001 integra decisão; HUMAN-001 é autoridade máxima. Atualização normativa permanente requer decisão/revisão próprias.
 
 Despacho humano: TKC-AUT-0022-ENV-P01 @SHA #TRUE — AGT-004. Se T0 constatar indisponibilidade, reportar barreira única e mínima, não resposta genérica.
+
+
+## Esclarecimento vinculante da liderança — exceção específica e recepção
+
+Esta ordem traduz a decisão HUMANA MAIS RECENTE de tornar obrigatório um laboratório Docker real de testes. Na hierarquia do projeto, essa determinação específica do proprietário prevalece sobre a vedação genérica anterior **apenas** para criar, configurar e testar o LABORATÓRIO ROOTLESS DESCARTÁVEL NA MÁQUINA DE DESENVOLVIMENTO e somente após comprovar T0, confinamento, ambiente e custo zero. O AGT-001 IV não se autoautoriza a conceder acesso ou executar Docker: HUMAN-001 deverá encaminhar diretamente ao destinatário **esta** ordem com `@SHA #TRUE` na sessão apropriada; o texto no Git sozinho não autentica a autorização. A política geral de Docker continua vigente fora desta exceção pontual, inclusive para VM/SSH, daemon principal, outros serviços e infraestrutura.
+
+A decisão urgente **não libera** sudo, Docker privilegiado, acesso ao daemon do host, agentes na VM, instalação global, administração de outro agente, contas/credenciais reais nem recursos cobrados. **Não impor revisão burocrática prévia para fazer a leitura T0**, que é segura e necessária; a análise independente AGT-002 sobre a exceção e as evidências deve ser providenciada em paralelo e qualquer achado de risco bloqueia T3/uso futuro. Se o programa/sandbox do agente tecnicamente não viabilizar rootless sem violar restrições reais, a resposta correta é `LAB_BLOQUEADO` com requisito humano concreto, não apresentação de contêiner inexistente nem tentativa de burlar limites. A revisão normativa definitiva de AGENTS/COM/ATRIBUICOES será separada e não foi realizada nesta publicação.
