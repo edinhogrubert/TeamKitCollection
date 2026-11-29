@@ -13,7 +13,7 @@
 # volumes e diretório de estado pertencentes ao laboratório TeamKitCollection.
 set -Eeuo pipefail
 
-SCRIPT_VERSION="2026.11.29.2"
+SCRIPT_VERSION="2026.11.29.3"
 REPO_URL="${TKC_REPO_URL:-https://github.com/edinhogrubert/TeamKitCollection.git}"
 REPO_REF="${TKC_REPO_REF:-main}"
 BASE_DIR="${TKC_BASE_DIR:-${HOME}/TeamKitCollection}"
@@ -208,8 +208,12 @@ services:
       - ./.env
     volumes:
       - tkc-${agent}-pg-data:/var/lib/postgresql/data
+    # container_name elimina o alias de serviço implícito; declare-o explicitamente.
+    # O backend usa POSTGRES_HOST=postgres.
     networks:
-      - tkc-${agent}-net
+      tkc-${agent}-net:
+        aliases:
+          - postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tkc_app -d teamkitcollection"]
       interval: 2s
