@@ -10,6 +10,7 @@ import {
 type ViewState =
   | { readonly status: 'idle' }
   | { readonly status: 'loading' }
+  | { readonly status: 'cancelled' }
   | { readonly status: 'resolved'; readonly result: HealthCheckResult };
 
 type SemanticTone = 'neutral' | 'loading' | 'ok' | 'warning' | 'error';
@@ -29,12 +30,12 @@ const MOCK_SCENARIO_OPTIONS: ReadonlyArray<{
 }> = [
   { id: 'ok', label: 'HTTP 200 — Contrato ok / database up' },
   { id: 'db_unavailable', label: 'HTTP 503 — DB_UNAVAILABLE contratual' },
-  { id: 'proxy_error', label: 'HTTP 502 — Falha de proxy / gateway' },
+  { id: 'proxy_error', label: 'HTTP 502 — Falha de comunicação / serviço' },
   { id: 'non_contractual_503', label: 'HTTP 503 — Resposta fora do contrato' },
   { id: 'http_error', label: 'HTTP 500 — Erro HTTP inesperado' },
   { id: 'invalid_payload', label: 'HTTP 200 — Payload JSON inválido' },
-  { id: 'timeout', label: 'Timeout no cliente (5000 ms)' },
-  { id: 'network_error', label: 'Erro de rede no transporte' },
+  { id: 'timeout', label: 'Timeout simulado no cliente (mock)' },
+  { id: 'network_error', label: 'Erro de comunicação / transporte' },
 ];
 
 function formatTimestamp(isoString: string): string {
@@ -67,9 +68,21 @@ function describeState(viewState: ViewState): StatusPresentation {
       tone: 'loading',
       stateLabel: 'Em andamento',
       title: 'Consultando GET /api/health',
-      summary: `Aguardando resposta na mesma origem com limite de espera no cliente de ${CLIENT_HEALTH_TIMEOUT_MS} ms.`,
+      summary: `Aguardando resposta na mesma origem com limite configurado no cliente de ${CLIENT_HEALTH_TIMEOUT_MS} ms (não representa SLA do servidor).`,
       httpLabel: 'Aguardando',
       contractLabel: 'Em validação',
+    };
+  }
+
+  if (viewState.status === 'cancelled') {
+    return {
+      tone: 'neutral',
+      stateLabel: 'Cancelada',
+      title: 'Verificação cancelada manualmente',
+      summary:
+        'A tentativa em andamento foi interrompida antes da conclusão (distinta de timeout). Nenhuma resposta tardia será aplicada.',
+      httpLabel: 'Cancelada',
+      contractLabel: 'Sem conclusão',
     };
   }
 
@@ -99,10 +112,9 @@ function describeState(viewState: ViewState): StatusPresentation {
     case 'proxy_error':
       return {
         tone: 'error',
-        stateLabel: 'Erro de comunicação',
-        title: `Falha intermediária de serviço (HTTP ${result.httpStatus})`,
-        summary:
-          'O proxy ou serviço intermediário não obteve resposta válida do upstream. A causa exata não é inferida pelo cliente.',
+        stateLabel: 'Falha de serviço ou comunicação',
+        title: `Falha de comunicação ou serviço (HTTP ${result.httpStatus})`,
+        summary: `GET /api/health retornou HTTP ${result.httpStatus}, indicando falha de comunicação ou indisponibilidade intermediária, sem inferir a causa exata nem expor detalhes internos.`,
         httpLabel: String(result.httpStatus),
         contractLabel: 'Sem JSON contratual',
       };
@@ -132,28 +144,48 @@ function describeState(viewState: ViewState): StatusPresentation {
         stateLabel: 'Payload inválido',
         title: 'HTTP 200 com estrutura JSON incompatível com o contrato',
         summary:
-          'A resposta HTTP 200 não apresentou Content-Type JSON válido ou não correspondeu exatamente a { status: "ok", database: "up" }.',
-        httpLabel: '200 (schema inválido)',
+          'A resposta HTTP 200 não apresentou media type application/json válido ou não correspondeu exatamente a { status: "ok", database: "up" }.',
+        httpLabel: '200 (schema ou tipo inválido)',
         contractLabel: 'Schema divergente',
       };
     case 'timeout':
+      if (result.source === 'mock') {
+        return {
+          tone: 'error',
+          stateLabel: 'Timeout simulado (DEV)',
+          title: 'Simulação de tempo limite do cliente (cenário sintético)',
+          summary: `Cenário sintético em memória retornou timeout após espera simulada de mock, representando o comportamento para o limite configurado de ${result.timeoutLimitMs} ms sem aguardar tempo real nem definir SLA do servidor.`,
+          httpLabel: 'Sem resposta HTTP',
+          contractLabel: 'Timeout simulado no cliente',
+        };
+      }
       return {
         tone: 'error',
         stateLabel: 'Tempo esgotado',
-        title: 'Tempo limite do cliente atingido antes da conclusão',
-        summary: `A chamada foi abortada no navegador após ${result.timeoutLimitMs} ms. Esse limite pertence exclusivamente ao cliente e não define SLA do servidor.`,
+        title: 'Tempo limite configurado no cliente atingido',
+        summary: `A chamada foi abortada pelo cliente após o limite configurado de ${result.timeoutLimitMs} ms antes da conclusão da resposta. Esse limite pertence exclusivamente ao cliente e não define SLA do servidor.`,
         httpLabel: 'Sem resposta HTTP',
         contractLabel: 'Timeout no cliente',
       };
     case 'network_error':
       return {
         tone: 'error',
-        stateLabel: 'Falha de rede',
-        title: 'Não foi possível concluir a comunicação HTTP',
+        stateLabel: 'Falha de comunicação',
+        title: 'Falha de comunicação HTTP',
         summary:
-          'O navegador não conseguiu estabelecer ou concluir a requisição para GET /api/health devido a erro de rede ou bloqueio de transporte.',
+          'Não foi possível concluir a requisição para GET /api/health (erro de rede, redirecionamento bloqueado ou indisponibilidade de transporte), sem inferir a causa exata.',
         httpLabel: 'Sem resposta HTTP',
         contractLabel: 'Falha de transporte',
+      };
+    case 'mock_load_error':
+      return {
+        tone: 'error',
+        stateLabel: 'Erro de simulação (DEV)',
+        title: 'Falha ao carregar o módulo mock em desenvolvimento',
+        summary:
+          'Não foi possível carregar ou inicializar o cliente simulado em memória no modo DEV. Nenhuma requisição real de rede ou ao backend foi executada.',
+        httpLabel: 'Não executada',
+        contractLabel: 'Falha no carregador mock (DEV)',
       };
   }
 }
@@ -242,6 +274,7 @@ export default function App() {
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
 
   const cancelOngoingRequest = useCallback((): void => {
     if (activeAbortRef.current) {
@@ -251,7 +284,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      requestSeqRef.current += 1;
       cancelOngoingRequest();
     };
   }, [cancelOngoingRequest]);
@@ -274,45 +310,64 @@ export default function App() {
         mockScenario: mockEnabled ? selectedMockScenario : undefined,
       });
 
-      if (requestSeqRef.current !== currentSeq || controller.signal.aborted) {
+      if (
+        !isMountedRef.current ||
+        requestSeqRef.current !== currentSeq ||
+        controller.signal.aborted
+      ) {
         return;
       }
 
       activeAbortRef.current = null;
       setViewState({ status: 'resolved', result });
     } catch (error) {
-      if (
-        error instanceof DOMException &&
-        error.name === 'AbortError'
-      ) {
-        if (requestSeqRef.current === currentSeq) {
-          activeAbortRef.current = null;
-          setViewState({ status: 'idle' });
-        }
+      if (!isMountedRef.current || requestSeqRef.current !== currentSeq) {
         return;
       }
 
-      if (requestSeqRef.current === currentSeq) {
-        activeAbortRef.current = null;
+      activeAbortRef.current = null;
+
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        setViewState({ status: 'cancelled' });
+        return;
+      }
+
+      const checkedAt = new Date().toISOString();
+      if (mockEnabled) {
         setViewState({
           status: 'resolved',
           result: {
-            kind: 'network_error',
+            kind: 'mock_load_error',
             httpStatus: null,
-            source: mockEnabled ? 'mock' : 'api',
+            source: 'mock',
             endpoint: HEALTH_ENDPOINT,
-            checkedAt: new Date().toISOString(),
+            checkedAt,
             timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
           },
         });
+        return;
       }
+
+      setViewState({
+        status: 'resolved',
+        result: {
+          kind: 'network_error',
+          httpStatus: null,
+          source: 'api',
+          endpoint: HEALTH_ENDPOINT,
+          checkedAt,
+          timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
+        },
+      });
     }
   }, [cancelOngoingRequest, mockEnabled, selectedMockScenario]);
 
   const handleCancelCheck = useCallback((): void => {
     requestSeqRef.current += 1;
     cancelOngoingRequest();
-    setViewState({ status: 'idle' });
+    if (isMountedRef.current) {
+      setViewState({ status: 'cancelled' });
+    }
   }, [cancelOngoingRequest]);
 
   const isLoading = viewState.status === 'loading';
@@ -465,16 +520,20 @@ export default function App() {
               <dd className="mono-value">{presentation.contractLabel}</dd>
             </div>
             <div className="inspection-item">
-              <dt>Última verificação</dt>
+              <dt>Conclusão da tentativa</dt>
               <dd className="tabular-value">
                 {resolvedResult
                   ? formatTimestamp(resolvedResult.checkedAt)
-                  : 'Não executada'}
+                  : viewState.status === 'cancelled'
+                    ? 'Cancelada antes da conclusão'
+                    : 'Não executada'}
               </dd>
             </div>
             <div className="inspection-item">
-              <dt>Limite de espera cliente</dt>
-              <dd className="tabular-value">{CLIENT_HEALTH_TIMEOUT_MS} ms</dd>
+              <dt>Limite configurado no cliente</dt>
+              <dd className="tabular-value">
+                {CLIENT_HEALTH_TIMEOUT_MS} ms (não é SLA)
+              </dd>
             </div>
             <div className="inspection-item">
               <dt>Tentativas nesta sessão</dt>
@@ -519,7 +578,7 @@ export default function App() {
                   <td className="tabular-value">502 / 504 / outros HTTP</td>
                   <td className="mono-value">Fora do contrato 200/503</td>
                   <td>
-                    Falha de proxy, transporte ou resposta inesperada; o cliente
+                    Falha de serviço, transporte ou resposta inesperada; o cliente
                     não infere causa exata nem exibe HTML bruto.
                   </td>
                 </tr>

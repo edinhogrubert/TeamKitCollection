@@ -70,6 +70,11 @@ export type HealthCheckResult =
   | (BaseHealthCheckResult & {
       readonly kind: 'network_error';
       readonly httpStatus: null;
+    })
+  | (BaseHealthCheckResult & {
+      readonly source: 'mock';
+      readonly kind: 'mock_load_error';
+      readonly httpStatus: null;
     });
 
 export interface HealthCheckOptions {

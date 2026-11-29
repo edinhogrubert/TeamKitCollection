@@ -13,8 +13,13 @@ type JsonParseOutcome =
   | { readonly ok: false };
 
 function hasJsonContentType(response: Response): boolean {
-  const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
-  return contentType.includes('application/json') || contentType.includes('+json');
+  const rawHeader = response.headers.get('content-type');
+  if (!rawHeader) {
+    return false;
+  }
+
+  const mediaType = rawHeader.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return mediaType === 'application/json';
 }
 
 async function parseJsonSafely(response: Response): Promise<JsonParseOutcome> {
@@ -69,10 +74,28 @@ export const httpHealthService: HealthService = {
         },
         cache: 'no-store',
         credentials: 'same-origin',
+        redirect: 'error',
         signal: controller.signal,
       });
 
-      const checkedAt = new Date().toISOString();
+      if (externalSignal?.aborted) {
+        throw createAbortError();
+      }
+
+      if (
+        response.redirected ||
+        response.type === 'opaqueredirect' ||
+        response.type === 'opaque'
+      ) {
+        return {
+          kind: 'network_error',
+          httpStatus: null,
+          source: 'api',
+          endpoint: HEALTH_ENDPOINT,
+          checkedAt: new Date().toISOString(),
+          timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
+        };
+      }
 
       if (response.status === 502 || response.status === 504) {
         const proxyStatus: 502 | 504 = response.status === 502 ? 502 : 504;
@@ -81,13 +104,26 @@ export const httpHealthService: HealthService = {
           httpStatus: proxyStatus,
           source: 'api',
           endpoint: HEALTH_ENDPOINT,
-          checkedAt,
+          checkedAt: new Date().toISOString(),
           timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
         };
       }
 
       if (response.status === 200) {
         const parsed = await parseJsonSafely(response);
+        if (externalSignal?.aborted) {
+          throw createAbortError();
+        }
+        if (timedOut) {
+          return {
+            kind: 'timeout',
+            httpStatus: null,
+            source: 'api',
+            endpoint: HEALTH_ENDPOINT,
+            checkedAt: new Date().toISOString(),
+            timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
+          };
+        }
         if (parsed.ok && isHealthOkPayload(parsed.data)) {
           return {
             kind: 'ok',
@@ -95,7 +131,7 @@ export const httpHealthService: HealthService = {
             payload: parsed.data,
             source: 'api',
             endpoint: HEALTH_ENDPOINT,
-            checkedAt,
+            checkedAt: new Date().toISOString(),
             timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
           };
         }
@@ -105,13 +141,26 @@ export const httpHealthService: HealthService = {
           httpStatus: 200,
           source: 'api',
           endpoint: HEALTH_ENDPOINT,
-          checkedAt,
+          checkedAt: new Date().toISOString(),
           timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
         };
       }
 
       if (response.status === 503) {
         const parsed = await parseJsonSafely(response);
+        if (externalSignal?.aborted) {
+          throw createAbortError();
+        }
+        if (timedOut) {
+          return {
+            kind: 'timeout',
+            httpStatus: null,
+            source: 'api',
+            endpoint: HEALTH_ENDPOINT,
+            checkedAt: new Date().toISOString(),
+            timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
+          };
+        }
         if (parsed.ok && isHealthUnavailablePayload(parsed.data)) {
           return {
             kind: 'contract_unavailable',
@@ -119,7 +168,7 @@ export const httpHealthService: HealthService = {
             payload: parsed.data,
             source: 'api',
             endpoint: HEALTH_ENDPOINT,
-            checkedAt,
+            checkedAt: new Date().toISOString(),
             timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
           };
         }
@@ -129,7 +178,7 @@ export const httpHealthService: HealthService = {
           httpStatus: 503,
           source: 'api',
           endpoint: HEALTH_ENDPOINT,
-          checkedAt,
+          checkedAt: new Date().toISOString(),
           timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
         };
       }
@@ -139,7 +188,7 @@ export const httpHealthService: HealthService = {
         httpStatus: response.status,
         source: 'api',
         endpoint: HEALTH_ENDPOINT,
-        checkedAt,
+        checkedAt: new Date().toISOString(),
         timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
       };
     } catch {
@@ -147,15 +196,13 @@ export const httpHealthService: HealthService = {
         throw createAbortError();
       }
 
-      const checkedAt = new Date().toISOString();
-
       if (timedOut) {
         return {
           kind: 'timeout',
           httpStatus: null,
           source: 'api',
           endpoint: HEALTH_ENDPOINT,
-          checkedAt,
+          checkedAt: new Date().toISOString(),
           timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
         };
       }
@@ -165,7 +212,7 @@ export const httpHealthService: HealthService = {
         httpStatus: null,
         source: 'api',
         endpoint: HEALTH_ENDPOINT,
-        checkedAt,
+        checkedAt: new Date().toISOString(),
         timeoutLimitMs: CLIENT_HEALTH_TIMEOUT_MS,
       };
     } finally {
