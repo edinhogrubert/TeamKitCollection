@@ -13,7 +13,7 @@
 # volumes e diretório de estado pertencentes ao laboratório TeamKitCollection.
 set -Eeuo pipefail
 
-SCRIPT_VERSION="2026.11.29.4"
+SCRIPT_VERSION="2026.11.29.5"
 REPO_URL="${TKC_REPO_URL:-https://github.com/edinhogrubert/TeamKitCollection.git}"
 REPO_REF="${TKC_REPO_REF:-main}"
 BASE_DIR="${TKC_BASE_DIR:-${HOME}/TeamKitCollection}"
@@ -232,6 +232,9 @@ services:
     restart: unless-stopped
     env_file:
       - ./.env
+    environment:
+      POSTGRES_HOST: tkc-${agent}-postgres-1
+      POSTGRES_PORT: "5432"
     depends_on:
       postgres:
         condition: service_healthy
