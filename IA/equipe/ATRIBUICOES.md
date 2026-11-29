@@ -5,7 +5,7 @@
 | Identificação | Função | Ambiente designado |
 |---|---|---|
 | HUMAN-001 | Autoridade final; operação e homologação na VM | Humano, acesso SSH exclusivo |
-| AGT-001 III | Coordenação técnica, arquitetura, prioridades, delegação e integração | ChatGPT, sessão de liderança |
+| AGT-001 IV | Coordenação técnica, arquitetura, prioridades, delegação e integração — sucessor designado; entrada da nova sessão pendente | Nova sessão ChatGPT, modelo e capacidade a declarar |
 | AGT-002 | QA, segurança e auditoria independente, inclusive da liderança | ChatGPT, sessão distinta |
 | AGT-003 | DevOps/SRE; ambientes, scripts, reprodução independente e empacotamento | Codex, máquina mãe, `/home/grubert/TeamKitCollection/TeamKitCollection-codex` |
 | AGT-004 | Backend/API, regras de negócio, contratos e testes unitários | Antigravity, máquina mãe, `/home/grubert/TeamKitCollection/TeamKitCollection` |
@@ -22,3 +22,10 @@
 - Avaliação experimental em dois incrementos reais: esforço, intervenções humanas, retrabalho, capacidade efetiva, qualidade e custo quando medidos; senão NÃO MEDIDO. Não presumir superioridade de fornecedor. Sem promoção automática de M3-02.
 
 **Entrada para novo chat:** HUMAN-001 atribui a função; agente lê AGENTS.md, este registro, PROJETO.md, índice e tarefa pertinente; declara capacidade, limitações e identidade funcional. Aguardar atribuição versionada e decisão aplicável antes de modificar. O conhecimento está no Git, não nas conversas anteriores.
+
+
+## Sucessão da liderança — TKC-0025 C01
+
+Por decisão expressa de HUMAN-001 (MEDIADO), AGT-001 III encerra a atuação operacional e AGT-001 IV é designado sucessor. A formalização e o handoff estão em [TKC-0025](../tarefas/TKC-0025.md). A entrada da nova sessão depende do encaminhamento humano da referência e declaração de função, modelo e capacidade efetiva. A designação não transfere posse, autorização operacional, credenciais ou identidade de sessão. Não manter coordenação concorrente do antecessor. Especialistas mantêm seus ciclos autorizados nos escopos originais.
+
+A autoria histórica da gestão III permanece preservada. Corte de análise operacional do antecessor: `c4befacd3804d6e626b286c6e01d6f988a743d6b`. Base administrativa inicial da sucessão: `debcb1c461e6a74a4402c08b764efd270eeac378`; reconciliação concorrente: `47782c92a3d27bf6b95a46742a6ac5ded43f2c0d`, sem exame de novas entregas. O sucessor consulta AGENTS.md, contrato de continuidade em PAINEL.md, PROJETO.md, índice e tarefas concretas no HEAD atualizado. Nenhuma alteração nas funções dos demais agentes, normas, acessos ou segurança. 
