@@ -13,7 +13,7 @@
 # volumes e diretório de estado pertencentes ao laboratório TeamKitCollection.
 set -Eeuo pipefail
 
-SCRIPT_VERSION="2026.11.29.1"
+SCRIPT_VERSION="2026.11.29.2"
 REPO_URL="${TKC_REPO_URL:-https://github.com/edinhogrubert/TeamKitCollection.git}"
 REPO_REF="${TKC_REPO_REF:-main}"
 BASE_DIR="${TKC_BASE_DIR:-${HOME}/TeamKitCollection}"
@@ -29,11 +29,19 @@ declare -A LABELS=( [agt003]="AGT-003" [agt004]="AGT-004" )
 
 DOCKER=(docker)
 QUIET=0
+SUDO_KEEPALIVE_PID=""
 
 info() { (( QUIET )) || printf '[INFO] %s\n' "$*"; }
 ok() { printf '[OK] %s\n' "$*"; }
 warn() { printf '[AVISO] %s\n' "$*" >&2; }
 die() { printf '[BLOQUEADO] %s\n' "$*" >&2; exit 1; }
+
+cleanup() {
+    if [[ -n "$SUDO_KEEPALIVE_PID" ]]; then
+        kill "$SUDO_KEEPALIVE_PID" >/dev/null 2>&1 || true
+    fi
+}
+trap cleanup EXIT
 
 usage() {
     cat <<'USAGE'
@@ -66,7 +74,7 @@ run_as_root() {
         "$@"
     else
         command -v sudo >/dev/null 2>&1 || die 'sudo não está disponível para preparar o Docker.'
-        sudo "$@"
+        sudo -n "$@"
     fi
 }
 
@@ -90,10 +98,28 @@ select_docker() {
         return 0
     fi
     if command -v sudo >/dev/null 2>&1 && sudo -n docker info >/dev/null 2>&1 && sudo -n docker compose version >/dev/null 2>&1; then
-        DOCKER=(sudo docker)
+        DOCKER=(sudo -n docker)
         return 0
     fi
     return 1
+}
+
+prepare_sudo() {
+    is_root && return 0
+    command -v sudo >/dev/null 2>&1 || die 'sudo não está disponível para operar o Docker do host.'
+    if [[ -r /dev/tty ]]; then
+        sudo -v </dev/tty || die 'Autenticação sudo não foi concluída.'
+    else
+        sudo -n -v >/dev/null 2>&1 || die 'Execute o bootstrap em um terminal para autenticar sudo.'
+    fi
+    if [[ -z "$SUDO_KEEPALIVE_PID" ]]; then
+        (
+            while sleep 45; do
+                sudo -n -v >/dev/null 2>&1 || exit 0
+            done
+        ) &
+        SUDO_KEEPALIVE_PID=$!
+    fi
 }
 
 install_docker_debian() {
@@ -120,6 +146,9 @@ install_docker_debian() {
 }
 
 ensure_docker() {
+    if ! select_docker; then
+        prepare_sudo
+    fi
     if ! select_docker; then
         [[ "$AUTO_INSTALL" == 1 ]] || die 'Docker Engine/Compose não acessíveis e TKC_AUTO_INSTALL=0.'
         install_docker_debian
