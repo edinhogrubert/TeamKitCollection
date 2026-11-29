@@ -3,7 +3,7 @@
 #
 # Uso local ou por bootstrap remoto:
 #   curl -fsSL <URL-DESTE-SCRIPT> | bash -s -- bootstrap
-#   bash sandboxCompleto.sh [bootstrap|start|test|status|logs|stop|reset|help]
+#   bash sandboxCompleto.sh [bootstrap|start|test|status|logs|stop|reset|help] [agt003|agt004|all]
 #
 # O script cria dois projetos Docker Compose independentes:
 #   tkc-agt003: backend + PostgreSQL, porta HTTP 8003
@@ -13,7 +13,7 @@
 # volumes e diretório de estado pertencentes ao laboratório TeamKitCollection.
 set -Eeuo pipefail
 
-SCRIPT_VERSION="2026.11.29.6"
+SCRIPT_VERSION="2026.11.29.7"
 REPO_URL="${TKC_REPO_URL:-https://github.com/edinhogrubert/TeamKitCollection.git}"
 REPO_REF="${TKC_REPO_REF:-main}"
 BASE_DIR="${TKC_BASE_DIR:-${HOME}/TeamKitCollection}"
@@ -52,14 +52,19 @@ usage() {
 TeamKitCollection — laboratório Docker Compose
 
 Comandos:
-  bootstrap  prepara Docker, repositório, os dois ambientes e executa testes
-  start      cria/inicia os ambientes e aguarda a API saudável
+  bootstrap  prepara o laboratório selecionado e executa os testes
+  start      cria/inicia o laboratório selecionado e aguarda a API saudável
   test       executa health, falha sintética 503 e recuperação 200
-  status     mostra versões, containers, redes, volumes e health
-  logs       mostra logs recentes dos dois ambientes
-  stop       para apenas os containers do laboratório
-  reset      remove containers, redes, volumes e estado do laboratório (confirmação)
+  status     mostra daemon rootless, containers e health do laboratório
+  logs       mostra logs recentes do laboratório selecionado
+  stop       para apenas os containers do laboratório selecionado
+  reset      remove apenas o laboratório selecionado (confirmação)
   help       mostra esta ajuda
+
+Alvo opcional (padrão: all):
+  agt003     opera somente o daemon/socket e o Compose do AGT-003
+  agt004     opera somente o daemon/socket e o Compose do AGT-004
+  all        opera os dois laboratórios independentes
 
 Variáveis opcionais:
   TKC_REPO_URL, TKC_REPO_REF, TKC_BASE_DIR, TKC_REPO_DIR, TKC_LAB_DIR
@@ -67,7 +72,7 @@ Variáveis opcionais:
   TKC_AGT003_PORT=8003 TKC_AGT004_PORT=8004
 
 Exemplo de recuperação em uma máquina nova:
-  curl -fsSL https://raw.githubusercontent.com/edinhogrubert/TeamKitCollection/main/sandboxCompleto.sh | bash -s -- bootstrap
+  curl -fsSL https://raw.githubusercontent.com/edinhogrubert/TeamKitCollection/main/sandboxCompleto.sh | bash -s -- bootstrap all
 USAGE
 }
 
@@ -236,6 +241,22 @@ rootless_smoke_one() {
     ok "$label: Docker rootless, socket próprio, limites, contêiner descartável e limpeza comprovados"
 }
 
+selected_agents() {
+    case "${1:-all}" in
+        all) printf '%s\n' agt003 agt004 ;;
+        agt003|agt004) printf '%s\n' "$1" ;;
+        *) die "Agente inválido: $1 (use agt003, agt004 ou all)" ;;
+    esac
+}
+
+rootless_user_for_agent() {
+    case "$1" in
+        agt003) printf '%s' agt-003 ;;
+        agt004) printf '%s' agt-004 ;;
+        *) die "Agente inválido: $1" ;;
+    esac
+}
+
 rootless_home() { getent passwd "$1" | cut -d: -f6; }
 rootless_repo() { printf '%s/TeamKitCollection' "$(rootless_home "$1")"; }
 rootless_lab_dir() { printf '%s/.local/share/teamkitcollection-lab' "$(rootless_home "$1")"; }
@@ -388,33 +409,48 @@ rootless_fault_one() {
 }
 
 rootless_app_test_all() {
-    local user agent
-    for pair in 'agt-003:agt003' 'agt-004:agt004'; do
-        user="${pair%%:*}"
-        agent="${pair##*:}"
-        if [[ -f "$LAB_DIR/$agent/compose.yml" ]] && docker info >/dev/null 2>&1; then
-            compose_call "$agent" down --remove-orphans >/dev/null 2>&1 || true
-        fi
+    rootless_app_test_target all
+}
+
+rootless_app_test_target() {
+    local target="${1:-all}" user agent
+    for agent in $(selected_agents "$target"); do
+        user="$(rootless_user_for_agent "$agent")"
         rootless_start_one "$user" "$agent"
         rootless_fault_one "$user" "$agent"
     done
-    ok 'Teste integrado rootless concluído: inicialização, health 200, falha 503 e recuperação 200 nos dois ambientes.'
+    ok "Teste integrado rootless concluído para o alvo $target: health 200, falha 503 e recuperação 200."
 }
 
 rootless_start_all() {
-    rootless_start_one agt-003 agt003
-    rootless_start_one agt-004 agt004
-    ok 'Os dois ambientes rootless estão em execução.'
+    rootless_start_target all
+    ok "Laboratório(s) rootless do alvo all estão em execução."
+}
+
+rootless_start_target() {
+    local target="${1:-all}" agent user
+    for agent in $(selected_agents "$target"); do
+        user="$(rootless_user_for_agent "$agent")"
+        rootless_start_one "$user" "$agent"
+    done
 }
 
 ensure_rootless_labs() {
+    local target="${1:-all}" agent user need_sudo=0
     command -v loginctl >/dev/null 2>&1 || die 'loginctl não está disponível para os daemons rootless.'
     command -v systemctl >/dev/null 2>&1 || die 'systemctl não está disponível para os daemons rootless.'
     command -v sudo >/dev/null 2>&1 || die 'sudo não está disponível para preparar os laboratórios rootless.'
-    if getent passwd agt-003 >/dev/null 2>&1 && getent passwd agt-004 >/dev/null 2>&1 &&
-       rootless_ready agt-003 && rootless_ready agt-004; then
-        rootless_smoke_one agt-003 'AGT-003'
-        rootless_smoke_one agt-004 'AGT-004'
+    for agent in $(selected_agents "$target"); do
+        user="$(rootless_user_for_agent "$agent")"
+        if ! getent passwd "$user" >/dev/null 2>&1 || ! rootless_ready "$user"; then
+            need_sudo=1
+        fi
+    done
+    if (( ! need_sudo )); then
+        for agent in $(selected_agents "$target"); do
+            user="$(rootless_user_for_agent "$agent")"
+            rootless_smoke_one "$user" "${LABELS[$agent]}"
+        done
         return 0
     fi
     prepare_sudo
@@ -422,10 +458,14 @@ ensure_rootless_labs() {
         [[ "$AUTO_INSTALL" == 1 ]] || die 'Ferramentas Docker rootless ausentes e TKC_AUTO_INSTALL=0.'
         install_docker_debian
     fi
-    ensure_lab_user agt-003 'agt-003 Codex Lab' 165536
-    ensure_lab_user agt-004 'agt-004 Antigravity Lab' 231072
-    rootless_smoke_one agt-003 'AGT-003'
-    rootless_smoke_one agt-004 'AGT-004'
+    for agent in $(selected_agents "$target"); do
+        user="$(rootless_user_for_agent "$agent")"
+        case "$agent" in
+            agt003) ensure_lab_user "$user" 'agt-003 Codex Lab' 165536 ;;
+            agt004) ensure_lab_user "$user" 'agt-004 Antigravity Lab' 231072 ;;
+        esac
+        rootless_smoke_one "$user" "${LABELS[$agent]}"
+    done
 }
 
 ensure_docker() {
@@ -639,8 +679,9 @@ test_fault_one() {
 }
 
 test_all() {
-    ensure_rootless_labs
-    rootless_app_test_all
+    local target="${1:-all}"
+    ensure_rootless_labs "$target"
+    rootless_app_test_target "$target"
 }
 
 status_one() {
@@ -659,71 +700,90 @@ status_one() {
     fi
 }
 
-status_all() {
-    printf 'TeamKitCollection lab bootstrap %s\n' "$SCRIPT_VERSION"
-    printf 'repo: %s\n' "$REPO_DIR"
-    printf 'lab: %s\n' "$LAB_DIR"
-    if select_docker; then
-        printf 'docker: '; docker_call version --format '{{.Server.Version}}' 2>/dev/null || true
-        printf 'compose: '; docker_call compose version --short 2>/dev/null || true
-    else
-        printf 'docker: indisponível\n'
+rootless_status_one() {
+    local agent="$1" user uid dir body code security data_root
+    user="$(rootless_user_for_agent "$agent")"
+    uid="$(id -u "$user")"
+    dir="$(rootless_lab_dir "$user")"
+    printf '\n=== %s (%s, UID %s) ===\n' "${LABELS[$agent]}" "$user" "$uid"
+    if ! rootless_ready "$user"; then
+        printf 'rootless: indisponível (socket /run/user/%s/docker.sock)\n' "$uid"
+        return 0
     fi
-    local agent
-    for agent in "${AGENTS[@]}"; do status_one "$agent"; done
+    security="$(rootless_docker "$user" info --format '{{json .SecurityOptions}}' 2>/dev/null || true)"
+    data_root="$(rootless_docker "$user" info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+    printf 'socket: /run/user/%s/docker.sock\n' "$uid"
+    printf 'server: '; rootless_docker "$user" version --format '{{.Server.Version}}' 2>/dev/null || true
+    printf 'security: %s\n' "$security"
+    printf 'data-root: %s\n' "$data_root"
+    if run_as_lab_user "$user" test -f "$dir/compose.yml"; then
+        rootless_compose_call "$user" "$agent" ps || true
+        body="${LAB_DIR}/${agent}/status-rootless.json"
+        mkdir -p "$LAB_DIR/$agent"
+        code="$(http_code "${PORTS[$agent]}" "$body")"
+        printf 'health: HTTP %s\n' "${code:-000}"
+    else
+        printf 'compose: não preparado\n'
+    fi
 }
 
-logs_all() {
-    ensure_docker
-    local agent
-    for agent in "${AGENTS[@]}"; do
-        [[ -f "$LAB_DIR/$agent/compose.yml" ]] || continue
-        printf '\n===== %s =====\n' "${LABELS[$agent]}"
-        compose_call "$agent" logs --tail 100 || true
+rootless_status_target() {
+    local target="${1:-all}" agent
+    printf 'TeamKitCollection rootless lab %s (alvo %s)\n' "$SCRIPT_VERSION" "$target"
+    for agent in $(selected_agents "$target"); do
+        rootless_status_one "$agent"
     done
 }
 
-stop_all() {
-    ensure_docker
-    local agent
-    for agent in "${AGENTS[@]}"; do
-        [[ -f "$LAB_DIR/$agent/compose.yml" ]] || continue
-        compose_call "$agent" stop || true
+rootless_logs_target() {
+    local target="${1:-all}" agent user dir
+    for agent in $(selected_agents "$target"); do
+        user="$(rootless_user_for_agent "$agent")"
+        dir="$(rootless_lab_dir "$user")"
+        run_as_lab_user "$user" test -f "$dir/compose.yml" || continue
+        printf '\n===== %s (%s) =====\n' "${LABELS[$agent]}" "$user"
+        rootless_compose_call "$user" "$agent" logs --tail 100 || true
     done
-    ok 'Containers do laboratório parados; volumes preservados.'
 }
 
-reset_all() {
-    ensure_docker
-    [[ -n "$LAB_DIR" && "$LAB_DIR" != "/" && "$LAB_DIR" != "$HOME" && "$LAB_DIR" == */teamkitcollection-lab ]] ||
-        die "TKC_LAB_DIR não parece um diretório seguro para reset: $LAB_DIR"
-    printf 'Isto removerá somente containers, redes, volumes e estado de tkc-agt003/tkc-agt004.\n'
-    printf 'O repositório %s não será removido. Digite APAGAR-TKC para confirmar: ' "$REPO_DIR"
-    local answer
+rootless_stop_target() {
+    local target="${1:-all}" agent user dir
+    for agent in $(selected_agents "$target"); do
+        user="$(rootless_user_for_agent "$agent")"
+        dir="$(rootless_lab_dir "$user")"
+        run_as_lab_user "$user" test -f "$dir/compose.yml" || continue
+        rootless_compose_call "$user" "$agent" stop || true
+        ok "${LABELS[$agent]} rootless parado; volumes preservados."
+    done
+}
+
+rootless_reset_target() {
+    local target="${1:-all}" agent user dir answer
+    printf 'Isto removerá somente containers, redes, volumes e estado rootless do alvo %s.\n' "$target"
+    printf 'Os clones de código não serão removidos. Digite APAGAR-TKC para confirmar: '
     read -r answer || answer=''
     [[ "$answer" == APAGAR-TKC ]] || { info 'Reset cancelado.'; return 0; }
-    local agent
-    for agent in "${AGENTS[@]}"; do
-        [[ -f "$LAB_DIR/$agent/compose.yml" ]] || continue
-        compose_call "$agent" down --remove-orphans || true
-        docker_call volume rm "tkc-${agent}-pg-data" >/dev/null 2>&1 || true
-        docker_call network rm "tkc-${agent}-net" >/dev/null 2>&1 || true
+    for agent in $(selected_agents "$target"); do
+        user="$(rootless_user_for_agent "$agent")"
+        dir="$(rootless_lab_dir "$user")"
+        run_as_lab_user "$user" test -f "$dir/compose.yml" || continue
+        rootless_compose_call "$user" "$agent" down --remove-orphans --volumes || true
+        run_as_lab_user "$user" rm -rf -- "$dir"
+        ok "${LABELS[$agent]} rootless removido; clone preservado em $(rootless_repo "$user")."
     done
-    rm -rf -- "$LAB_DIR"
-    ok 'Laboratório TeamKitCollection removido; repositório preservado.'
 }
 
 main() {
-    local action="${1:-bootstrap}"
-    [[ $# -le 1 ]] || die 'Use apenas um comando por execução.'
+    local action="${1:-bootstrap}" target="${2:-all}"
+    [[ $# -le 2 ]] || die 'Use: comando [agt003|agt004|all].'
     case "$action" in
-        bootstrap) test_all ;;
-        start) ensure_rootless_labs; rootless_start_all ;;
-        test) test_all ;;
-        status) status_all ;;
-        logs) logs_all ;;
-        stop) stop_all ;;
-        reset) reset_all ;;
+        bootstrap) test_all "$target" ;;
+        start) ensure_rootless_labs "$target"; rootless_start_target "$target" ;;
+        test) test_all "$target" ;;
+        status) rootless_status_target "$target" ;;
+        logs) rootless_logs_target "$target" ;;
+        stop) rootless_stop_target "$target" ;;
+        reset) rootless_reset_target "$target" ;;
         help|-h|--help) usage ;;
         *) usage >&2; exit 2 ;;
     esac
