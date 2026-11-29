@@ -13,7 +13,7 @@
 # volumes e diretório de estado pertencentes ao laboratório TeamKitCollection.
 set -Eeuo pipefail
 
-SCRIPT_VERSION="2026.11.29.5"
+SCRIPT_VERSION="2026.11.29.6"
 REPO_URL="${TKC_REPO_URL:-https://github.com/edinhogrubert/TeamKitCollection.git}"
 REPO_REF="${TKC_REPO_REF:-main}"
 BASE_DIR="${TKC_BASE_DIR:-${HOME}/TeamKitCollection}"
@@ -26,6 +26,10 @@ PIDS_LIMIT="128"
 AGENTS=(agt003 agt004)
 declare -A PORTS=( [agt003]="${TKC_AGT003_PORT:-8003}" [agt004]="${TKC_AGT004_PORT:-8004}" )
 declare -A LABELS=( [agt003]="AGT-003" [agt004]="AGT-004" )
+ROOTLESS_USERS=(agt-003 agt-004)
+ROOTLESS_IMAGE="hello-world@sha256:d1a8d0a4eeb63aff09f5f34d4d80505e0ba81905f36158cc3970d8e07179e59e"
+ROOTLESS_SETUP="/usr/share/docker.io/contrib/dockerd-rootless-setuptool.sh"
+ROOTLESS_PATH="/usr/share/docker.io/contrib:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 DOCKER=(docker)
 QUIET=0
@@ -133,7 +137,7 @@ install_docker_debian() {
 
     info 'Docker/Compose não estão acessíveis; preparando pacotes do sistema.'
     run_as_root apt-get update
-    local packages=(docker.io git curl ca-certificates openssl)
+    local packages=(docker.io docker-compose-v2 uidmap dbus-user-session slirp4netns fuse-overlayfs git curl ca-certificates openssl)
     if apt-cache show docker-compose-v2 >/dev/null 2>&1; then
         packages+=(docker-compose-v2)
     elif apt-cache show docker-compose-plugin >/dev/null 2>&1; then
@@ -142,7 +146,286 @@ install_docker_debian() {
         die 'Nenhum pacote Docker Compose v2 disponível nos repositórios configurados.'
     fi
     run_as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
-    run_as_root systemctl enable --now docker
+    info 'Pacotes Docker instalados; o bootstrap usará somente os daemons rootless dos laboratórios.'
+}
+
+run_as_lab_user() {
+    local user="$1" uid home
+    shift
+    uid="$(id -u "$user")"
+    home="$(getent passwd "$user" | cut -d: -f6)"
+    sudo -n -u "$user" env \
+        HOME="$home" USER="$user" LOGNAME="$user" \
+        XDG_RUNTIME_DIR="/run/user/$uid" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        PATH="$ROOTLESS_PATH" "$@"
+}
+
+rootless_docker() {
+    local user="$1" uid
+    shift
+    uid="$(id -u "$user")"
+    run_as_lab_user "$user" env -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY \
+        "DOCKER_HOST=unix:///run/user/$uid/docker.sock" docker "$@"
+}
+
+rootless_ready() {
+    local user="$1" uid security data_root
+    uid="$(id -u "$user")"
+    run_as_lab_user "$user" test -S "/run/user/$uid/docker.sock" || return 1
+    security="$(rootless_docker "$user" info --format '{{json .SecurityOptions}}' 2>/dev/null || true)"
+    data_root="$(rootless_docker "$user" info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
+    [[ "$security" == *'"name=rootless"'* ]] && [[ "$data_root" == "/home/$user/"* ]]
+}
+
+ensure_lab_user() {
+    local user="$1" label="$2" start="$3" uid
+    if ! getent passwd "$user" >/dev/null 2>&1; then
+        run_as_root useradd --create-home --shell /bin/bash --comment "$label" "$user"
+    fi
+    uid="$(id -u "$user")"
+    [[ "$uid" -ge 1000 ]] || die "Usuário de laboratório inesperadamente privilegiado: $user"
+    id -nG "$user" | tr ' ' '\n' | grep -Eq '^(sudo|docker|root)$' &&
+        die "Usuário de laboratório pertence a grupo privilegiado: $user"
+    if ! awk -F: -v name="$user" '$1 == name && $3 >= 65536 { ok=1 } END { exit !ok }' /etc/subuid 2>/dev/null; then
+        run_as_root usermod --add-subuids "$start-$((start + 65535))" "$user"
+    fi
+    if ! awk -F: -v name="$user" '$1 == name && $3 >= 65536 { ok=1 } END { exit !ok }' /etc/subgid 2>/dev/null; then
+        run_as_root usermod --add-subgids "$start-$((start + 65535))" "$user"
+    fi
+    run_as_root loginctl enable-linger "$user"
+    run_as_root systemctl start "user@$uid.service"
+    [[ -S "/run/user/$uid/bus" ]] || die "Bus de usuário não disponível para $user"
+}
+
+rootless_smoke_one() {
+    local user="$1" label="$2" name cid spec wait_code output
+    if ! rootless_ready "$user"; then
+        if [[ -x "$ROOTLESS_SETUP" ]]; then
+            run_as_lab_user "$user" env PATH="$ROOTLESS_PATH" "$ROOTLESS_SETUP" --force install >/dev/null 2>&1 || true
+        fi
+        run_as_lab_user "$user" systemctl --user enable --now docker.service >/dev/null 2>&1 || true
+    fi
+    for _ in {1..30}; do rootless_ready "$user" && break; sleep 1; done
+    rootless_ready "$user" || die "$label: daemon Docker rootless não ficou disponível"
+
+    if ! rootless_docker "$user" image inspect "$ROOTLESS_IMAGE" >/dev/null 2>&1; then
+        info "$label: baixando hello-world fixado por digest para o teste rootless"
+        rootless_docker "$user" image pull --platform linux/amd64 "$ROOTLESS_IMAGE" >/dev/null
+    fi
+    name="tkc-${user}-smoke-$(date +%s)-$$"
+    cid="$(rootless_docker "$user" container create --pull=never --platform linux/amd64 \
+        --name "$name" --network none --read-only --cap-drop ALL \
+        --security-opt no-new-privileges --user 65534:65534 \
+        --memory 128m --cpus 0.5 --pids-limit "$PIDS_LIMIT" "$ROOTLESS_IMAGE")" ||
+        die "$label: falha ao criar contêiner rootless"
+    spec="$(rootless_docker "$user" container inspect -f \
+        '{{.HostConfig.NetworkMode}}|{{.HostConfig.ReadonlyRootfs}}|{{.Config.User}}|{{.HostConfig.Memory}}|{{.HostConfig.NanoCpus}}|{{.HostConfig.PidsLimit}}|{{json .HostConfig.CapDrop}}' "$cid")"
+    [[ "$spec" == 'none|true|65534:65534|134217728|500000000|128|["ALL"]' ]] || {
+        rootless_docker "$user" container rm -f "$cid" >/dev/null 2>&1 || true
+        die "$label: configuração de isolamento/limites não conferiu: $spec"
+    }
+    rootless_docker "$user" container start "$cid" >/dev/null
+    wait_code="$(rootless_docker "$user" container wait "$cid")"
+    output="$(rootless_docker "$user" container logs "$cid" 2>/dev/null || true)"
+    rootless_docker "$user" container rm "$cid" >/dev/null
+    if [[ "$wait_code" != 0 || "$output" != *'Hello from Docker!'* ]] ||
+       rootless_docker "$user" container inspect "$cid" >/dev/null 2>&1; then
+        die "$label: teste rootless ou limpeza falhou"
+    fi
+    ok "$label: Docker rootless, socket próprio, limites, contêiner descartável e limpeza comprovados"
+}
+
+rootless_home() { getent passwd "$1" | cut -d: -f6; }
+rootless_repo() { printf '%s/TeamKitCollection' "$(rootless_home "$1")"; }
+rootless_lab_dir() { printf '%s/.local/share/teamkitcollection-lab' "$(rootless_home "$1")"; }
+
+rootless_compose_call() {
+    local user="$1" agent="$2" dir project
+    shift 2
+    dir="$(rootless_lab_dir "$user")"
+    project="${PROJECT_PREFIX}-${agent}-rootless"
+    run_as_lab_user "$user" env -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY \
+        "DOCKER_HOST=unix:///run/user/$(id -u "$user")/docker.sock" \
+        docker compose --project-name "$project" --file "$dir/compose.yml" \
+        --env-file "$dir/.env" "$@"
+}
+
+rootless_prepare_repo() {
+    local user="$1" repo
+    repo="$(rootless_repo "$user")"
+    if run_as_lab_user "$user" test -f "$repo/src/backend/main.py" &&
+       run_as_lab_user "$user" test -f "$repo/infra/docker/Dockerfile.backend"; then
+        return 0
+    fi
+    run_as_lab_user "$user" test ! -e "$repo" ||
+        die "Caminho do clone rootless não parece TeamKitCollection: $repo"
+    info "Clonando TeamKitCollection para $user ($REPO_REF)"
+    run_as_lab_user "$user" git clone --depth 1 --branch "$REPO_REF" -- "$REPO_URL" "$repo"
+}
+
+rootless_write_env() {
+    local user="$1" agent="$2" dir password
+    dir="$(rootless_lab_dir "$user")"
+    run_as_lab_user "$user" mkdir -p "$dir"
+    if run_as_lab_user "$user" test -f "$dir/.env"; then
+        return 0
+    fi
+    password="$(openssl rand -hex 32)"
+    printf 'POSTGRES_USER=tkc_app\nPOSTGRES_DB=teamkitcollection\nPOSTGRES_PASSWORD=%s\nPOSTGRES_HOST=tkc-%s-rootless-postgres-1\nPOSTGRES_PORT=5432\n' \
+        "$password" "$agent" | run_as_lab_user "$user" tee "$dir/.env" >/dev/null
+    unset password
+    run_as_lab_user "$user" chmod 600 "$dir/.env"
+}
+
+rootless_write_compose() {
+    local user="$1" agent="$2" port="${PORTS[$agent]}" dir repo yaml
+    dir="$(rootless_lab_dir "$user")"
+    repo="$(rootless_repo "$user")"
+    yaml="$(cat <<YAML
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    volumes:
+      - tkc-${agent}-rootless-pg-data:/var/lib/postgresql/data
+    networks:
+      tkc-${agent}-rootless-net:
+        aliases:
+          - postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tkc_app -d teamkitcollection"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: ${PIDS_LIMIT}
+    security_opt:
+      - no-new-privileges:true
+
+  backend:
+    build:
+      context: ${repo}
+      dockerfile: infra/docker/Dockerfile.backend
+    image: tkc/${agent}-backend:rootless-lab
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    environment:
+      POSTGRES_HOST: tkc-${agent}-rootless-postgres-1
+      POSTGRES_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${port}:8000"
+    networks:
+      - tkc-${agent}-rootless-net
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: ${PIDS_LIMIT}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  tkc-${agent}-rootless-net:
+    name: tkc-${agent}-rootless-net
+
+volumes:
+  tkc-${agent}-rootless-pg-data:
+    name: tkc-${agent}-rootless-pg-data
+YAML
+    )"
+    printf '%s\n' "$yaml" | run_as_lab_user "$user" tee "$dir/compose.yml" >/dev/null
+    run_as_lab_user "$user" chmod 600 "$dir/compose.yml"
+    rootless_compose_call "$user" "$agent" config --quiet
+}
+
+rootless_prepare_one() {
+    local user="$1" agent="$2"
+    rootless_prepare_repo "$user"
+    rootless_write_env "$user" "$agent"
+    rootless_write_compose "$user" "$agent"
+}
+
+rootless_start_one() {
+    local user="$1" agent="$2"
+    info "Subindo ${LABELS[$agent]} no daemon rootless de $user..."
+    mkdir -p "$LAB_DIR/$agent"
+    rootless_prepare_one "$user" "$agent"
+    rootless_compose_call "$user" "$agent" up -d --build
+    wait_health "$agent" 200 || die "${LABELS[$agent]} rootless não ficou saudável."
+    ok "${LABELS[$agent]} rootless saudável em http://127.0.0.1:${PORTS[$agent]}/health"
+}
+
+rootless_fault_one() {
+    local user="$1" agent="$2" net="tkc-${agent}-rootless-net" pg="tkc-${agent}-rootless-postgres-1" body code
+    body="${LAB_DIR}/${agent}/rootless-fault.json"
+    wait_health "$agent" 200 || die "${LABELS[$agent]} rootless não estava saudável antes do teste."
+    info "${LABELS[$agent]}: desconectando somente o PostgreSQL da rede rootless própria."
+    rootless_docker "$user" network disconnect "$net" "$pg"
+    if ! wait_health "$agent" 503; then
+        rootless_docker "$user" network connect "$net" "$pg" >/dev/null 2>&1 || true
+        die "${LABELS[$agent]} rootless não produziu HTTP 503."
+    fi
+    code="$(http_code "${PORTS[$agent]}" "$body")"
+    grep -q 'DB_UNAVAILABLE' "$body" || {
+        rootless_docker "$user" network connect "$net" "$pg" >/dev/null 2>&1 || true
+        die "${LABELS[$agent]} rootless respondeu 503 sem DB_UNAVAILABLE."
+    }
+    ok "${LABELS[$agent]} rootless falha: HTTP ${code}, DB_UNAVAILABLE."
+    rootless_docker "$user" network connect "$net" "$pg"
+    wait_health "$agent" 200 || die "${LABELS[$agent]} rootless não recuperou HTTP 200."
+    ok "${LABELS[$agent]} rootless recuperação: HTTP 200 com database up."
+}
+
+rootless_app_test_all() {
+    local user agent
+    for pair in 'agt-003:agt003' 'agt-004:agt004'; do
+        user="${pair%%:*}"
+        agent="${pair##*:}"
+        if [[ -f "$LAB_DIR/$agent/compose.yml" ]] && docker info >/dev/null 2>&1; then
+            compose_call "$agent" down --remove-orphans >/dev/null 2>&1 || true
+        fi
+        rootless_start_one "$user" "$agent"
+        rootless_fault_one "$user" "$agent"
+    done
+    ok 'Teste integrado rootless concluído: inicialização, health 200, falha 503 e recuperação 200 nos dois ambientes.'
+}
+
+rootless_start_all() {
+    rootless_start_one agt-003 agt003
+    rootless_start_one agt-004 agt004
+    ok 'Os dois ambientes rootless estão em execução.'
+}
+
+ensure_rootless_labs() {
+    command -v loginctl >/dev/null 2>&1 || die 'loginctl não está disponível para os daemons rootless.'
+    command -v systemctl >/dev/null 2>&1 || die 'systemctl não está disponível para os daemons rootless.'
+    command -v sudo >/dev/null 2>&1 || die 'sudo não está disponível para preparar os laboratórios rootless.'
+    if getent passwd agt-003 >/dev/null 2>&1 && getent passwd agt-004 >/dev/null 2>&1 &&
+       rootless_ready agt-003 && rootless_ready agt-004; then
+        rootless_smoke_one agt-003 'AGT-003'
+        rootless_smoke_one agt-004 'AGT-004'
+        return 0
+    fi
+    prepare_sudo
+    if ! command -v dockerd-rootless.sh >/dev/null 2>&1 && [[ ! -x "$ROOTLESS_SETUP" ]]; then
+        [[ "$AUTO_INSTALL" == 1 ]] || die 'Ferramentas Docker rootless ausentes e TKC_AUTO_INSTALL=0.'
+        install_docker_debian
+    fi
+    ensure_lab_user agt-003 'agt-003 Codex Lab' 165536
+    ensure_lab_user agt-004 'agt-004 Antigravity Lab' 231072
+    rootless_smoke_one agt-003 'AGT-003'
+    rootless_smoke_one agt-004 'AGT-004'
 }
 
 ensure_docker() {
@@ -356,10 +639,8 @@ test_fault_one() {
 }
 
 test_all() {
-    start_all
-    local agent
-    for agent in "${AGENTS[@]}"; do test_fault_one "$agent"; done
-    ok 'Teste integrado concluído: inicialização, health 200, falha 503 e recuperação 200 nos dois ambientes.'
+    ensure_rootless_labs
+    rootless_app_test_all
 }
 
 status_one() {
@@ -437,7 +718,7 @@ main() {
     [[ $# -le 1 ]] || die 'Use apenas um comando por execução.'
     case "$action" in
         bootstrap) test_all ;;
-        start) start_all ;;
+        start) ensure_rootless_labs; rootless_start_all ;;
         test) test_all ;;
         status) status_all ;;
         logs) logs_all ;;
