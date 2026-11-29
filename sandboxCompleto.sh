@@ -13,7 +13,7 @@
 # volumes e diretório de estado pertencentes ao laboratório TeamKitCollection.
 set -Eeuo pipefail
 
-SCRIPT_VERSION="2026.11.29.3"
+SCRIPT_VERSION="2026.11.29.4"
 REPO_URL="${TKC_REPO_URL:-https://github.com/edinhogrubert/TeamKitCollection.git}"
 REPO_REF="${TKC_REPO_REF:-main}"
 BASE_DIR="${TKC_BASE_DIR:-${HOME}/TeamKitCollection}"
@@ -202,7 +202,6 @@ write_compose() {
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: tkc-${agent}-postgres
     restart: unless-stopped
     env_file:
       - ./.env
@@ -230,7 +229,6 @@ services:
       context: ${REPO_DIR}
       dockerfile: infra/docker/Dockerfile.backend
     image: tkc/${agent}-backend:lab
-    container_name: tkc-${agent}-backend
     restart: unless-stopped
     env_file:
       - ./.env
@@ -296,9 +294,26 @@ wait_health() {
     return 1
 }
 
+prepare_legacy_migration() {
+    local agent="$1" project="${PROJECT_PREFIX}-${1}" service legacy label
+    legacy=0
+    for service in postgres backend; do
+        if docker_call container inspect "tkc-${agent}-${service}" >/dev/null 2>&1; then
+            label="$(docker_call container inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "tkc-${agent}-${service}" 2>/dev/null || true)"
+            [[ "$label" == "$project" ]] || die "Container legado tkc-${agent}-${service} não pertence ao laboratório $project."
+            legacy=1
+        fi
+    done
+    if (( legacy )); then
+        info "Migrando containers nomeados antigos de ${LABELS[$agent]} (volumes preservados)..."
+        compose_call "$agent" down --remove-orphans
+    fi
+}
+
 start_one() {
     local agent="$1"
     info "Subindo ${LABELS[$agent]} (backend + PostgreSQL)..."
+    prepare_legacy_migration "$agent"
     compose_call "$agent" up -d --build
     wait_health "$agent" 200 || {
         compose_call "$agent" logs --tail 80 >&2 || true
@@ -317,7 +332,7 @@ start_all() {
 }
 
 test_fault_one() {
-    local agent="$1" net="tkc-${1}-net" pg="tkc-${1}-postgres" body code
+    local agent="$1" net="tkc-${1}-net" pg="${PROJECT_PREFIX}-${1}-postgres-1" body code
     body="${LAB_DIR}/${agent}/fault.json"
     wait_health "$agent" 200 || die "${LABELS[$agent]} não estava saudável antes do teste."
     info "${LABELS[$agent]}: desconectando somente o PostgreSQL da rede do próprio laboratório."
