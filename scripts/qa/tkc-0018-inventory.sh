@@ -29,7 +29,7 @@ readonly DOCKER_BIN="$(command -v docker)"
 readonly WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tkc-0018.XXXXXX")"
 readonly DOCKER_CONFIG_DIR="$WORK_DIR/docker-config"
 readonly CONTAINER_NAME="tkc-0018-inventory-${BASHPID}"
-mkdir -- "$DOCKER_CONFIG_DIR"
+mkdir -- "$DOCKER_CONFIG_DIR" "$WORK_DIR/home"
 
 # Elimina DOCKER_HOST/CONTEXT/TLS/configuração herdados e fixa o socket Unix local.
 readonly -a DOCKER=(env -i \
@@ -39,14 +39,26 @@ readonly -a DOCKER=(env -i \
   "$DOCKER_BIN" --host=unix:///var/run/docker.sock)
 
 cleanup() {
+  local exit_code=$?
+  local cleanup_code=0
   if "${DOCKER[@]}" container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
     local label
     label="$("${DOCKER[@]}" container inspect --format '{{index .Config.Labels "com.teamkit.task"}}' "$CONTAINER_NAME" 2>/dev/null || true)"
     if [[ "$label" == "$TASK_LABEL" ]]; then
-      "${DOCKER[@]}" rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+      "${DOCKER[@]}" rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || cleanup_code=1
+    else
+      cleanup_code=1
     fi
   fi
-  rm -rf -- "$WORK_DIR"
+  if "${DOCKER[@]}" container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
+    cleanup_code=1
+  fi
+  rm -rf -- "$WORK_DIR" || cleanup_code=1
+  if (( cleanup_code != 0 )); then
+    printf 'STOP: limpeza do recurso próprio não confirmada\n' >&2
+    (( exit_code == 0 )) && exit_code=3
+  fi
+  exit "$exit_code"
 }
 trap cleanup EXIT INT TERM
 
@@ -59,6 +71,8 @@ readonly IMAGE_ID="$("${DOCKER[@]}" image inspect --format '{{.Id}}' "$IMAGE_REF
 [[ "$IMAGE_ID" == "$EXPECTED_ID" ]] || die "imagem ausente ou ID divergente; esperado $EXPECTED_ID"
 readonly IMAGE_PLATFORM="$("${DOCKER[@]}" image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE_ID" 2>/dev/null || true)"
 [[ -n "$IMAGE_PLATFORM" ]] || die "plataforma da imagem indisponível"
+readonly IMAGE_VOLUMES="$("${DOCKER[@]}" image inspect --format '{{json .Config.Volumes}}' "$IMAGE_ID" 2>/dev/null || true)"
+[[ -z "$IMAGE_VOLUMES" || "$IMAGE_VOLUMES" == "null" ]] || die "imagem declara volumes; decisão humana necessária"
 
 readonly INVENTORY_FILE="$WORK_DIR/inventory.json"
 readonly DOCKER_ERR="$WORK_DIR/docker.err"
@@ -72,8 +86,8 @@ if ! timeout --foreground --kill-after=5s "${TIMEOUT_SECONDS}s" \
   --cap-drop=ALL --security-opt=no-new-privileges \
   --user=10001:10001 --pids-limit=128 --memory=512m --cpus=1 \
   --stop-timeout=5 --no-healthcheck --log-driver=none \
-  --env HOME=/tmp --env PYTHONNOUSERSITE=1 --env PYTHONDONTWRITEBYTECODE=1 \
-  --entrypoint=python -i "$IMAGE_ID" - <<'PY' >"$INVENTORY_FILE" 2>"$DOCKER_ERR"
+  --entrypoint=env -i "$IMAGE_ID" -i HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin \
+  PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 python - <<'PY' >"$INVENTORY_FILE" 2>"$DOCKER_ERR"
 import importlib.metadata as metadata
 import json
 import platform
@@ -98,7 +112,8 @@ def requirement(value):
 
 result = {
     "collector": "TKC-0018",
-    "status": "PARTIAL",
+    "status": "PARCIAL",
+    "gate_be001": "BLOQUEADA",
     "python": {
         "version": platform.python_version(),
         "implementation": platform.python_implementation(),
@@ -132,6 +147,15 @@ try:
 except Exception:
     result["gaps"].append("wheel-tags-unavailable")
 
+if result["platform"]["system"] != "Linux" or result["platform"]["machine"] not in {"x86_64", "amd64"}:
+    result["gaps"].append("target-linux-amd64-mismatch")
+if not result["python"]["version"].startswith("3.12."):
+    result["gaps"].append("target-python-3.12-mismatch")
+if not result["python"]["soabi"] or not result["platform"]["libc"]:
+    result["gaps"].append("abi-or-libc-unavailable")
+if not result["wheel_tags"]:
+    result["gaps"].append("wheel-tags-empty")
+
 try:
     import pip
     result["pip"]["version"] = safe_text(getattr(pip, "__version__", "unknown"), 64)
@@ -139,6 +163,8 @@ try:
     result["pip"]["check"]["rc"] = check.returncode
     result["pip"]["check"]["status"] = "passed" if check.returncode == 0 else "failed"
     result["pip"]["check"]["conflicts"] = len([line for line in check.stdout.splitlines() if line.strip()])
+    if check.returncode != 0:
+        result["gaps"].append("pip-check-nonzero")
 except subprocess.TimeoutExpired:
     result["pip"]["check"]["status"] = "timeout"
     result["gaps"].append("pip-check-timeout")
@@ -147,19 +173,29 @@ except Exception:
 
 try:
     for dist in sorted(metadata.distributions(), key=lambda item: (item.metadata.get("Name") or "").lower()):
+        requirements = [requirement(item) for item in (dist.metadata.get_all("Requires-Dist") or [])]
+        if any("[URL_REDACTED]" in item or "[REDACTED]" in item for item in requirements):
+            result["gaps"].append("requirement-redacted")
         result["distributions"].append({
             "name": safe_text(dist.metadata.get("Name"), 160),
             "version": safe_text(dist.version, 160),
             "installer": safe_text(dist.metadata.get("Installer"), 80),
             "requires_python": safe_text(dist.metadata.get("Requires-Python"), 256),
-            "requires_dist": [requirement(item) for item in (dist.metadata.get_all("Requires-Dist") or [])],
+            "requires_dist": requirements,
             "provides_extra": [safe_text(item, 160) for item in (dist.metadata.get_all("Provides-Extra") or [])],
         })
 except Exception:
     result["gaps"].append("distribution-metadata-error")
 
+names = [item["name"].lower() for item in result["distributions"] if item["name"]]
+if len(names) != len(set(names)):
+    result["gaps"].append("duplicate-distribution-names")
+if any(not item["name"] or not item["version"] for item in result["distributions"]):
+    result["gaps"].append("essential-distribution-field-missing")
+
 if not result["gaps"]:
-    result["status"] = "COLLECTED"
+    result["status"] = "COMPLETA"
+    result["gate_be001"] = "APTA_PARA_REVISAO"
 print(json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
 PY
 then
@@ -174,9 +210,26 @@ with open(sys.argv[1], encoding="utf-8") as source:
     value = json.load(source)
 if not isinstance(value, dict) or value.get("collector") != "TKC-0018":
     raise SystemExit("inventário inválido")
-if value.get("status") not in {"COLLECTED", "PARTIAL"}:
+if value.get("status") not in {"COMPLETA", "PARCIAL"}:
     raise SystemExit("status de inventário inválido")
+if value.get("status") == "COMPLETA" and value.get("gate_be001") != "APTA_PARA_REVISAO":
+    raise SystemExit("gate BE-001 incoerente")
+if value.get("status") == "PARCIAL" and value.get("gate_be001") != "BLOQUEADA":
+    raise SystemExit("gate BE-001 incoerente")
 PY
+
+INVENTORY_STATUS="$(python3 - "$INVENTORY_FILE" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    print(json.load(source)["status"])
+PY
+)" || die "status do inventário indisponível"
+
+HASH_LINE="$(sha256sum "$INVENTORY_FILE")" || die "hash SHA-256 indisponível"
+INVENTORY_SHA256="${HASH_LINE%% *}"
+[[ "$INVENTORY_SHA256" =~ ^[0-9a-fA-F]{64}$ ]] || die "hash SHA-256 vazio ou inválido"
+printf '%s  %s\n' "$INVENTORY_SHA256" "$INVENTORY_FILE" | sha256sum --check --status - || die "hash SHA-256 não verificado"
 
 printf 'collector=TKC-0018\n'
 printf 'image_ref=%s\n' "$IMAGE_REF"
@@ -184,6 +237,8 @@ printf 'image_id=%s\n' "$IMAGE_ID"
 printf 'image_platform=%s\n' "$IMAGE_PLATFORM"
 printf 'cost_zero_confirmation=accepted_by_explicit_flag\n'
 printf 'collected_at_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-printf 'inventory_sha256=%s\n' "$(sha256sum "$INVENTORY_FILE" | awk '{print $1}')"
+printf 'inventory_sha256_algorithm=SHA-256\n'
+printf 'inventory_sha256=%s\n' "$INVENTORY_SHA256"
 cat -- "$INVENTORY_FILE"
-printf '\nstatus=SANITIZED_JSON_EMITTED\n'
+printf '\nstatus=%s\n' "$INVENTORY_STATUS"
+printf 'gate_be001=%s\n' "$( [[ "$INVENTORY_STATUS" == "COMPLETA" ]] && printf 'APTA_PARA_REVISAO' || printf 'BLOQUEADA' )"
