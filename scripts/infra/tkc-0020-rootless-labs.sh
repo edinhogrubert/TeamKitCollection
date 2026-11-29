@@ -21,7 +21,9 @@ if (( $# > 0 )); then
   fi
 fi
 IMAGE="hello-world@sha256:d1a8d0a4eeb63aff09f5f34d4d80505e0ba81905f36158cc3970d8e07179e59e"
-SETUP="/usr/share/docker.io/contrib/dockerd-rootless-setuptool.sh"
+ROOTLESS_DIR="/usr/share/docker.io/contrib"
+SETUP="$ROOTLESS_DIR/dockerd-rootless-setuptool.sh"
+ROOTLESS_DOCKERD="$ROOTLESS_DIR/dockerd-rootless.sh"
 ALL_OK=1
 OWN_USER=""
 OWN_CID=""
@@ -36,7 +38,8 @@ user_cmd() {
   uid="$(uid_for "$u")"; home="$(home_for "$u")"
   runuser -u "$u" -- env -u DOCKER_HOST -u DOCKER_CONTEXT -u DOCKER_TLS_VERIFY \
     HOME="$home" USER="$u" LOGNAME="$u" XDG_RUNTIME_DIR="/run/user/$uid" \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@"
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    PATH="$ROOTLESS_DIR:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" "$@"
 }
 docker_cmd() {
   local u="$1" uid
@@ -69,6 +72,9 @@ for cmd in getent id runuser loginctl systemctl docker rootlesskit newuidmap new
   command -v "$cmd" >/dev/null 2>&1 || fatal "dependencia ausente: $cmd"
 done
 [ -x "$SETUP" ] || fatal "instalador rootless ausente: $SETUP"
+[ -x "$ROOTLESS_DOCKERD" ] || fatal "daemon rootless ausente: $ROOTLESS_DOCKERD"
+# O pacote docker.io do Ubuntu deixa ambos em /usr/share/docker.io/contrib.
+# O setuptool consulta dockerd-rootless.sh no PATH do USUARIO do laboratorio.
 for u in agt003 agt004; do
   getent passwd "$u" >/dev/null || fatal "usuario nao encontrado: $u"
   uid="$(uid_for "$u")"; home="$(home_for "$u")"
@@ -81,7 +87,10 @@ for u in agt003 agt004; do
     awk -F: -v name="$u" '$1==name && $2 ~ /^[0-9]+$/ && $3>=65536 {yes=1} END {exit !yes}' "$file" ||
       fatal "faixa subordinada insuficiente: $u em $file"
   done
-  say "Preflight $u (UID $uid): OK"
+  if ! user_cmd "$u" bash -c 'command -v dockerd-rootless.sh >/dev/null && test -x "$(command -v dockerd-rootless.sh)"'; then
+    fatal "dockerd-rootless.sh nao encontrado no PATH efetivo do usuario $u"
+  fi
+  say "Preflight $u (UID $uid): OK; dockerd-rootless.sh acessivel ao usuario"
 done
 if [ "$MODE" = "--check" ]; then
   for u in agt003 agt004; do
@@ -119,7 +128,7 @@ for u in agt003 agt004; do
   fi
   if [[ "$sec" != *'"name=rootless"'* ]]; then
     if ! user_cmd "$u" timeout 90 "$SETUP" install --force; then
-      report "$u" SETUP FAIL ver_erro_instalador_apparmor; ALL_OK=0; continue
+      report "$u" SETUP FAIL instalador_rootless_falhou_ver_mensagem_real_acima; ALL_OK=0; continue
     fi
     if ! user_cmd "$u" timeout 45 systemctl --user enable --now docker.service; then
       report "$u" SERVICO FAIL docker_service_usuario; ALL_OK=0; continue
