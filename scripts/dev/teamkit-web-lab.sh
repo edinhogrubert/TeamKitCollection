@@ -2,16 +2,25 @@
 # TeamKitCollection — inicializador local do frontend da Fase B.
 set -Eeuo pipefail
 
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+die() { printf '[BLOQUEADO] %s\n' "$*" >&2; exit 1; }
+info() { printf '[INFO] %s\n' "$*"; }
+ok() { printf '[OK] %s\n' "$*"; }
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+if [[ -n "${TKC_WEB_ROOT:-}" ]]; then
+    ROOT_DIR="$(cd -- "$TKC_WEB_ROOT" && pwd -P)"
+elif [[ -d "$SCRIPT_DIR/../../src/frontend" ]]; then
+    ROOT_DIR="$(cd -- "$SCRIPT_DIR/../.." && pwd -P)"
+elif [[ -d "$PWD/src/frontend" ]]; then
+    ROOT_DIR="$(pwd -P)"
+else
+    die 'Frontend não encontrado; execute a partir da raiz do repositório ou defina TKC_WEB_ROOT.'
+fi
 FRONTEND_DIR="$ROOT_DIR/src/frontend"
 PORT="${TKC_WEB_PORT:-4173}"
 STATE_DIR="${TKC_WEB_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/teamkitcollection-web-lab}"
 PID_FILE="$STATE_DIR/vite-preview.pid"
 LOG_FILE="$STATE_DIR/vite-preview.log"
-
-die() { printf '[BLOQUEADO] %s\n' "$*" >&2; exit 1; }
-info() { printf '[INFO] %s\n' "$*"; }
-ok() { printf '[OK] %s\n' "$*"; }
 
 [[ -d "$FRONTEND_DIR" ]] || die "Frontend não encontrado: $FRONTEND_DIR"
 command -v node >/dev/null 2>&1 || die 'Node.js não está disponível.'
