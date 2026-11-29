@@ -13,8 +13,16 @@ elif [[ -d "$SCRIPT_DIR/../../src/frontend" ]]; then
     ROOT_DIR="$(cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 elif [[ -d "$PWD/src/frontend" ]]; then
     ROOT_DIR="$(pwd -P)"
+elif [[ -f "$PWD/TeamKitCollection/src/frontend/package-lock.json" ]]; then
+    ROOT_DIR="$(cd -- "$PWD/TeamKitCollection" && pwd -P)"
+elif [[ -f "$PWD/TeamKitCollection-codex/src/frontend/package-lock.json" ]]; then
+    ROOT_DIR="$(cd -- "$PWD/TeamKitCollection-codex" && pwd -P)"
+elif [[ -d "$PWD/TeamKitCollection/src/frontend" ]]; then
+    ROOT_DIR="$(cd -- "$PWD/TeamKitCollection" && pwd -P)"
+elif [[ -d "$PWD/TeamKitCollection-codex/src/frontend" ]]; then
+    ROOT_DIR="$(cd -- "$PWD/TeamKitCollection-codex" && pwd -P)"
 else
-    die 'Frontend não encontrado; execute a partir da raiz do repositório ou defina TKC_WEB_ROOT.'
+    die 'Frontend não encontrado; execute a partir da raiz do repositório, do diretório pai com TeamKitCollection/ ou defina TKC_WEB_ROOT.'
 fi
 FRONTEND_DIR="$ROOT_DIR/src/frontend"
 PORT="${TKC_WEB_PORT:-4173}"
