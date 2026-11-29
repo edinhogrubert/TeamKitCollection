@@ -5,7 +5,7 @@
 | Identificação | Função | Ambiente designado |
 |---|---|---|
 | HUMAN-001 | Autoridade final; operação e homologação na VM | Humano, acesso SSH exclusivo |
-| AGT-001 IV | Coordenação técnica, arquitetura, prioridades, delegação e integração — sucessor designado; entrada da nova sessão pendente | Nova sessão ChatGPT, modelo e capacidade a declarar |
+| AGT-001 IV | Coordenação técnica, arquitetura, prioridades, delegação e integração — liderança IV em exercício, entrada registrada em TKC-0025 C02 | ChatGPT GPT-6.2 (AUTODECLARADO); leitura Git confirmada; publicação documental C02 pelo conector GitHub |
 | AGT-002 | QA, segurança e auditoria independente, inclusive da liderança | ChatGPT, sessão distinta |
 | AGT-003 | DevOps/SRE; ambientes, scripts, reprodução independente e empacotamento | Codex, máquina mãe, `/home/grubert/TeamKitCollection/TeamKitCollection-codex` |
 | AGT-004 | Backend/API, regras de negócio, contratos e testes unitários | Antigravity, máquina mãe, `/home/grubert/TeamKitCollection/TeamKitCollection` |
@@ -29,3 +29,8 @@
 Por decisão expressa de HUMAN-001 (MEDIADO), AGT-001 III encerra a atuação operacional e AGT-001 IV é designado sucessor. A formalização e o handoff estão em [TKC-0025](../tarefas/TKC-0025.md). A entrada da nova sessão depende do encaminhamento humano da referência e declaração de função, modelo e capacidade efetiva. A designação não transfere posse, autorização operacional, credenciais ou identidade de sessão. Não manter coordenação concorrente do antecessor. Especialistas mantêm seus ciclos autorizados nos escopos originais.
 
 A autoria histórica da gestão III permanece preservada. Corte de análise operacional do antecessor: `c4befacd3804d6e626b286c6e01d6f988a743d6b`. Base administrativa inicial da sucessão: `debcb1c461e6a74a4402c08b764efd270eeac378`; reconciliação concorrente: `47782c92a3d27bf6b95a46742a6ac5ded43f2c0d`, sem exame de novas entregas. O sucessor consulta AGENTS.md, contrato de continuidade em PAINEL.md, PROJETO.md, índice e tarefas concretas no HEAD atualizado. Nenhuma alteração nas funções dos demais agentes, normas, acessos ou segurança. 
+
+
+## Entrada da liderança IV — TKC-0025 C02
+
+HUMAN-001 encaminhou o handoff @acf49a490d685283a11c84024043377140ea45a8 e autorizou o registro C02 @6a67a83 (MEDIADO). AGT-001 IV declarou identidade funcional, modelo ChatGPT GPT-6.2 (AUTODECLARADO), missão, limites e capacidade efetiva; claim @7c7e6cf9baaff2bfbbcf7afe7cfb71f13e68ea4a e índice @ef09a3e3ab6b278c591ab0d8b8660c61e4ded83f confirmados remotamente. A liderança IV assume a coordenação técnica, sem liderança concorrente III, sem transferência de autorização, credencial, posse ou acesso operacional. Leitura e escrita documental Git confirmadas neste ciclo por publicação do claim; nenhuma comunicação automática, acesso à máquina mãe ou execução operacional comprovada. Autoridade final e operação exclusiva da VM: HUMAN-001. As demais funções, normas e restrições permanecem inalteradas. Evidências, decisões e pendências no registro [TKC-0025](../tarefas/TKC-0025.md); sem homologação de M3-02 ou ensaio independente de continuidade.
