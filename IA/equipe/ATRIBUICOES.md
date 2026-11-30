@@ -5,7 +5,8 @@
 | Identificação | Função | Ambiente designado |
 |---|---|---|
 | HUMAN-001 | Autoridade final; operação e homologação na VM | Humano, acesso SSH exclusivo |
-| AGT-001 IV | Coordenação técnica, arquitetura, prioridades, delegação e integração — liderança IV em exercício, entrada registrada em TKC-0025 C02 | ChatGPT GPT-6.2 (AUTODECLARADO); leitura Git confirmada; publicação documental C02 pelo conector GitHub |
+| AGT-001 IV — encerrado | Gestão IV: coordenação técnica encerrada por decisão HUMAN-001 P01 na TKC-0032; autoria e histórico preservados, sem novas entregas ou liderança concorrente | Sessão de saída; apenas publicação C01 autorizada e consumida, sem posse operacional atual |
+| AGT-001 V — designado, entrada pendente | Sucessor designado por HUMAN-001 para coordenação técnica, arquitetura, prioridades, delegação, integração e responsabilidade pelo destino das tarefas; **entrada efetiva somente em sessão distinta e confirmada** | Modelo/sessão/capacidades ainda DESCONHECIDOS; acesso, credencial, claim e execução NÃO transferidos |
 | AGT-002 | QA, segurança e auditoria independente, inclusive da liderança | ChatGPT, sessão distinta |
 | AGT-003 | DevOps/SRE; ambientes, scripts, reprodução independente e empacotamento | Codex, máquina mãe, `/home/grubert/TeamKitCollection/TeamKitCollection-codex` |
 | AGT-004 | Backend/API, regras de negócio, contratos e testes unitários | Antigravity, máquina mãe, `/home/grubert/TeamKitCollection/TeamKitCollection` |
@@ -34,3 +35,10 @@ A autoria histórica da gestão III permanece preservada. Corte de análise oper
 ## Entrada da liderança IV — TKC-0025 C02
 
 HUMAN-001 encaminhou o handoff @acf49a490d685283a11c84024043377140ea45a8 e autorizou o registro C02 @6a67a83 (MEDIADO). AGT-001 IV declarou identidade funcional, modelo ChatGPT GPT-6.2 (AUTODECLARADO), missão, limites e capacidade efetiva; claim @7c7e6cf9baaff2bfbbcf7afe7cfb71f13e68ea4a e índice @ef09a3e3ab6b278c591ab0d8b8660c61e4ded83f confirmados remotamente. A liderança IV assume a coordenação técnica, sem liderança concorrente III, sem transferência de autorização, credencial, posse ou acesso operacional. Leitura e escrita documental Git confirmadas neste ciclo por publicação do claim; nenhuma comunicação automática, acesso à máquina mãe ou execução operacional comprovada. Autoridade final e operação exclusiva da VM: HUMAN-001. As demais funções, normas e restrições permanecem inalteradas. Evidências, decisões e pendências no registro [TKC-0025](../tarefas/TKC-0025.md); sem homologação de M3-02 ou ensaio independente de continuidade.
+
+## Transição documental AGT-001 IV → AGT-001 V — TKC-0032 C01
+
+- HUMAN-001 autorizou expressamente `TKC-0032 P01 @6c910b8 #TRUE` (MEDIADO) sobre a base `6c910b81e5901b3070a79e9ddd9f6629e0770869` para publicar o handoff e reconciliar apenas estas atribuições e a linha TKC-0032 do índice. Registro oficial: [TKC-0032](../tarefas/TKC-0032.md), claim publicado e conferido em `51195de7526a108c0cd3b77eb845c4a68bc3678f` e `a3dee596cc18e48a1e133a81eb32d0262fd364b9` antes da formalização.
+- **AGT-001 IV encerra a gestão**, sem processar novas entregas de especialistas, atribuições ou incrementos. **AGT-001 V é designado, mas NÃO há sessão assumida, identidade/capacidade confirmada, autorização/posse, credencial ou operação transferida.** Apenas a nova sessão efetivamente apresentada por HUMAN-001 pode registrar C02 sob decisão/claim próprios; não operar com duas lideranças simultâneas.
+- Papel de AGT-001, autoridades de HUMAN-001 e funções independentes dos demais agentes **não mudam**. A separação AGT-LIDER/orquestrador técnico e exigência de branches/PRs são propostas futuras, não implantadas. Permanecem custo absoluto R$ 0,00, VM exclusiva HUMAN-001 e os controles de segurança/normas vigentes.
+- Corte informacional do handoff: `6c910b81e5901b3070a79e9ddd9f6629e0770869`; sucessor deve reler HEAD atual e [índice](../tarefas/indice.md), em vez de pressupor inalterabilidade de fotografias anteriores. O histórico III→IV permanece integralmente preservado acima.
