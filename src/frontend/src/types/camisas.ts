@@ -1,8 +1,11 @@
 export const CAMISAS_ENDPOINT = '/api/v1/camisas' as const;
-
 export const CLIENT_CAMISAS_TIMEOUT_MS = 8000;
-
+export const CLIENT_FOTO_TIMEOUT_MS = 15000;
 export const SEARCH_QUERY_MAX_LENGTH = 80;
+export const FOTO_MAX_BYTES = 2 * 1024 * 1024;
+
+export const ALLOWED_FOTO_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
+export type FotoMimeType = (typeof ALLOWED_FOTO_MIME_TYPES)[number];
 
 export const CONSERVACAO_VALUES = [
   'nova',
@@ -50,6 +53,7 @@ export interface CamisaItem {
   readonly modelo: string;
   readonly conservacao: Conservacao;
   readonly created_at: string;
+  readonly tem_foto: boolean;
 }
 
 export type CamisasServiceErrorKind =
@@ -66,6 +70,43 @@ export type CamisasServiceResponse<T> =
   | {
       readonly ok: false;
       readonly kind: CamisasServiceErrorKind;
+      readonly httpStatus: number | null;
+      readonly message: string;
+    };
+
+export interface FotoUploadResponse {
+  readonly camisa_id: number;
+  readonly content_type: FotoMimeType;
+  readonly bytes: number;
+}
+
+export interface PreparedFotoFile {
+  readonly blob: Blob;
+  readonly contentType: FotoMimeType;
+  readonly bytes: number;
+  readonly originalBytes: number;
+  readonly width: number;
+  readonly height: number;
+  readonly compressedLocally: boolean;
+  readonly fileName: string;
+}
+
+export type FotosServiceErrorKind =
+  | 'db_unavailable'
+  | 'payload_too_large'
+  | 'unsupported_media_type'
+  | 'validation_error'
+  | 'not_found'
+  | 'http_error'
+  | 'invalid_payload'
+  | 'timeout'
+  | 'network_error';
+
+export type FotosServiceResponse<T> =
+  | { readonly ok: true; readonly data: T; readonly httpStatus: number }
+  | {
+      readonly ok: false;
+      readonly kind: FotosServiceErrorKind;
       readonly httpStatus: number | null;
       readonly message: string;
     };

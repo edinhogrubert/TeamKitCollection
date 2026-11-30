@@ -51,7 +51,8 @@ function parseCamisaItem(value: unknown): CamisaItem | null {
     return null;
   }
 
-  const { id, equipe, temporada, modelo, conservacao, created_at } = value;
+  const { id, equipe, temporada, modelo, conservacao, created_at, tem_foto } =
+    value;
   if (
     typeof id !== 'number' ||
     !Number.isInteger(id) ||
@@ -76,6 +77,7 @@ function parseCamisaItem(value: unknown): CamisaItem | null {
     modelo,
     conservacao,
     created_at,
+    tem_foto: typeof tem_foto === 'boolean' ? tem_foto : false,
   };
 }
 

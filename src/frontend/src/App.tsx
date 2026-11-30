@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
 } from 'react';
 import { checkSystemHealth, isMockModeEnabled } from './services/api';
@@ -15,6 +16,13 @@ import {
   validateSearchQuery,
 } from './services/camisas';
 import {
+  enviarFotoCamisa,
+  formatBytesLabel,
+  getCamisaFotoUrl,
+  prepararArquivoFoto,
+  removerFotoCamisa,
+} from './services/fotos';
+import {
   CAMISAS_ENDPOINT,
   CONSERVACAO_LABELS,
   CONSERVACAO_VALUES,
@@ -23,6 +31,7 @@ import {
   type CamisaItem,
   type CamisaValidationErrors,
   type Conservacao,
+  type PreparedFotoFile,
 } from './types/camisas';
 import {
   CLIENT_HEALTH_TIMEOUT_MS,
@@ -455,6 +464,27 @@ export default function App() {
   const [catalogFeedback, setCatalogFeedback] = useState<FormFeedback | null>(
     null,
   );
+  const [photoVersions, setPhotoVersions] = useState<
+    Readonly<Record<number, number>>
+  >({});
+  const [photoLoadErrors, setPhotoLoadErrors] = useState<
+    Readonly<Record<number, boolean>>
+  >({});
+  const [activePhotoCamisaId, setActivePhotoCamisaId] = useState<number | null>(
+    null,
+  );
+  const [photoSelection, setPhotoSelection] = useState<{
+    readonly camisaId: number;
+    readonly prepared: PreparedFotoFile;
+    readonly previewUrl: string;
+  } | null>(null);
+  const [photoPreparingId, setPhotoPreparingId] = useState<number | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [uploadingPhotoId, setUploadingPhotoId] = useState<number | null>(null);
+  const [confirmingRemovePhotoId, setConfirmingRemovePhotoId] = useState<
+    number | null
+  >(null);
+  const [removingPhotoId, setRemovingPhotoId] = useState<number | null>(null);
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef<number>(0);
@@ -464,10 +494,20 @@ export default function App() {
   const catalogPostAbortRef = useRef<AbortController | null>(null);
   const catalogEditAbortRef = useRef<AbortController | null>(null);
   const catalogDeleteAbortRef = useRef<AbortController | null>(null);
+  const photoUploadAbortRef = useRef<AbortController | null>(null);
+  const photoRemoveAbortRef = useRef<AbortController | null>(null);
+  const photoSelectionRef = useRef<{
+    readonly camisaId: number;
+    readonly prepared: PreparedFotoFile;
+    readonly previewUrl: string;
+  } | null>(null);
+  const photoPrepareSeqRef = useRef<number>(0);
 
   const submittingLockRef = useRef<boolean>(false);
   const editLockRef = useRef<boolean>(false);
   const deleteLockRef = useRef<boolean>(false);
+  const photoUploadLockRef = useRef<boolean>(false);
+  const photoRemoveLockRef = useRef<boolean>(false);
   const isMountedRef = useRef<boolean>(true);
 
   const cancelOngoingRequest = useCallback((): void => {
@@ -475,6 +515,14 @@ export default function App() {
       activeAbortRef.current.abort();
       activeAbortRef.current = null;
     }
+  }, []);
+
+  const clearPhotoSelection = useCallback((): void => {
+    if (photoSelectionRef.current) {
+      URL.revokeObjectURL(photoSelectionRef.current.previewUrl);
+      photoSelectionRef.current = null;
+    }
+    setPhotoSelection(null);
   }, []);
 
   const cancelCatalogRequests = useCallback((): void => {
@@ -493,6 +541,14 @@ export default function App() {
     if (catalogDeleteAbortRef.current) {
       catalogDeleteAbortRef.current.abort();
       catalogDeleteAbortRef.current = null;
+    }
+    if (photoUploadAbortRef.current) {
+      photoUploadAbortRef.current.abort();
+      photoUploadAbortRef.current = null;
+    }
+    if (photoRemoveAbortRef.current) {
+      photoRemoveAbortRef.current.abort();
+      photoRemoveAbortRef.current = null;
     }
   }, []);
 
@@ -532,6 +588,7 @@ export default function App() {
         catalogListAbortRef.current = null;
 
         if (result.ok) {
+          setPhotoLoadErrors({});
           setCatalogState({ status: 'loaded', items: result.data });
           return true;
         }
@@ -569,9 +626,16 @@ export default function App() {
       isMountedRef.current = false;
       requestSeqRef.current += 1;
       catalogListSeqRef.current += 1;
+      photoPrepareSeqRef.current += 1;
       submittingLockRef.current = false;
       editLockRef.current = false;
       deleteLockRef.current = false;
+      photoUploadLockRef.current = false;
+      photoRemoveLockRef.current = false;
+      if (photoSelectionRef.current) {
+        URL.revokeObjectURL(photoSelectionRef.current.previewUrl);
+        photoSelectionRef.current = null;
+      }
       cancelOngoingRequest();
       cancelCatalogRequests();
     };
@@ -671,10 +735,27 @@ export default function App() {
     [],
   );
 
+  const resetCardPanels = useCallback((): void => {
+    photoPrepareSeqRef.current += 1;
+    setPhotoPreparingId(null);
+    setActivePhotoCamisaId(null);
+    setPhotoError(null);
+    setConfirmingRemovePhotoId(null);
+    clearPhotoSelection();
+    setEditingId(null);
+    setEditErrors({});
+    setConfirmingDeleteId(null);
+  }, [clearPhotoSelection]);
+
   const handleSearchSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>): Promise<void> => {
       event.preventDefault();
-      if (isSavingEdit || deletingId !== null) {
+      if (
+        isSavingEdit ||
+        deletingId !== null ||
+        uploadingPhotoId !== null ||
+        removingPhotoId !== null
+      ) {
         return;
       }
 
@@ -686,29 +767,45 @@ export default function App() {
 
       setSearchError(null);
       setCatalogFeedback(null);
-      setEditingId(null);
-      setEditErrors({});
-      setConfirmingDeleteId(null);
+      resetCardPanels();
       setActiveQuery(check.query);
       await loadCamisas({ query: check.query });
     },
-    [deletingId, isSavingEdit, loadCamisas, searchInput],
+    [
+      deletingId,
+      isSavingEdit,
+      loadCamisas,
+      removingPhotoId,
+      resetCardPanels,
+      searchInput,
+      uploadingPhotoId,
+    ],
   );
 
   const handleClearSearch = useCallback(async (): Promise<void> => {
-    if (isSavingEdit || deletingId !== null) {
+    if (
+      isSavingEdit ||
+      deletingId !== null ||
+      uploadingPhotoId !== null ||
+      removingPhotoId !== null
+    ) {
       return;
     }
 
     setSearchInput('');
     setSearchError(null);
     setCatalogFeedback(null);
-    setEditingId(null);
-    setEditErrors({});
-    setConfirmingDeleteId(null);
+    resetCardPanels();
     setActiveQuery('');
     await loadCamisas({ query: '' });
-  }, [deletingId, isSavingEdit, loadCamisas]);
+  }, [
+    deletingId,
+    isSavingEdit,
+    loadCamisas,
+    removingPhotoId,
+    resetCardPanels,
+    uploadingPhotoId,
+  ]);
 
   const handleCreateCamisa = useCallback(
     async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -759,9 +856,7 @@ export default function App() {
         setSearchInput('');
         setSearchError(null);
         setActiveQuery('');
-        setEditingId(null);
-        setEditErrors({});
-        setConfirmingDeleteId(null);
+        resetCardPanels();
         setCatalogFeedback(null);
 
         const refreshed = await loadCamisas({
@@ -801,15 +896,21 @@ export default function App() {
         }
       }
     },
-    [draft, loadCamisas],
+    [draft, loadCamisas, resetCardPanels],
   );
 
   const handleStartEdit = useCallback(
     (camisa: CamisaItem): void => {
-      if (isSavingEdit || deletingId !== null) {
+      if (
+        isSavingEdit ||
+        deletingId !== null ||
+        uploadingPhotoId !== null ||
+        removingPhotoId !== null ||
+        photoPreparingId !== null
+      ) {
         return;
       }
-      setConfirmingDeleteId(null);
+      resetCardPanels();
       setCatalogFeedback(null);
       setEditingId(camisa.id);
       setEditDraft({
@@ -820,7 +921,14 @@ export default function App() {
       });
       setEditErrors({});
     },
-    [deletingId, isSavingEdit],
+    [
+      deletingId,
+      isSavingEdit,
+      photoPreparingId,
+      removingPhotoId,
+      resetCardPanels,
+      uploadingPhotoId,
+    ],
   );
 
   const handleCancelEdit = useCallback((): void => {
@@ -853,7 +961,12 @@ export default function App() {
       camisaId: number,
     ): Promise<void> => {
       event.preventDefault();
-      if (editLockRef.current || deleteLockRef.current) {
+      if (
+        editLockRef.current ||
+        deleteLockRef.current ||
+        photoUploadLockRef.current ||
+        photoRemoveLockRef.current
+      ) {
         return;
       }
 
@@ -948,15 +1061,27 @@ export default function App() {
 
   const handleRequestDelete = useCallback(
     (camisaId: number): void => {
-      if (isSavingEdit || deletingId !== null) {
+      if (
+        isSavingEdit ||
+        deletingId !== null ||
+        uploadingPhotoId !== null ||
+        removingPhotoId !== null ||
+        photoPreparingId !== null
+      ) {
         return;
       }
-      setEditingId(null);
-      setEditErrors({});
+      resetCardPanels();
       setCatalogFeedback(null);
       setConfirmingDeleteId(camisaId);
     },
-    [deletingId, isSavingEdit],
+    [
+      deletingId,
+      isSavingEdit,
+      photoPreparingId,
+      removingPhotoId,
+      resetCardPanels,
+      uploadingPhotoId,
+    ],
   );
 
   const handleCancelDelete = useCallback((): void => {
@@ -968,7 +1093,12 @@ export default function App() {
 
   const handleConfirmDelete = useCallback(
     async (camisa: CamisaItem): Promise<void> => {
-      if (deleteLockRef.current || editLockRef.current) {
+      if (
+        deleteLockRef.current ||
+        editLockRef.current ||
+        photoUploadLockRef.current ||
+        photoRemoveLockRef.current
+      ) {
         return;
       }
 
@@ -1047,9 +1177,376 @@ export default function App() {
     [activeQuery, loadCamisas],
   );
 
+  const handleOpenPhotoPanel = useCallback(
+    (camisaId: number): void => {
+      if (
+        isSavingEdit ||
+        deletingId !== null ||
+        uploadingPhotoId !== null ||
+        removingPhotoId !== null ||
+        photoPreparingId !== null
+      ) {
+        return;
+      }
+      resetCardPanels();
+      setCatalogFeedback(null);
+      setActivePhotoCamisaId(camisaId);
+    },
+    [
+      deletingId,
+      isSavingEdit,
+      photoPreparingId,
+      removingPhotoId,
+      resetCardPanels,
+      uploadingPhotoId,
+    ],
+  );
+
+  const handleCancelPhotoPanel = useCallback((): void => {
+    if (uploadingPhotoId !== null) {
+      return;
+    }
+    photoPrepareSeqRef.current += 1;
+    setPhotoPreparingId(null);
+    setActivePhotoCamisaId(null);
+    setPhotoError(null);
+    clearPhotoSelection();
+  }, [clearPhotoSelection, uploadingPhotoId]);
+
+  const handleSelectPhotoFile = useCallback(
+    async (
+      camisaId: number,
+      event: ChangeEvent<HTMLInputElement>,
+    ): Promise<void> => {
+      const file = event.target.files?.[0];
+      if (!file) {
+        return;
+      }
+      if (uploadingPhotoId !== null || removingPhotoId !== null) {
+        return;
+      }
+      clearPhotoSelection();
+      setPhotoError(null);
+      setCatalogFeedback(null);
+      const seq = photoPrepareSeqRef.current + 1;
+      photoPrepareSeqRef.current = seq;
+      setPhotoPreparingId(camisaId);
+
+      try {
+        const prepared = await prepararArquivoFoto(file);
+        if (!isMountedRef.current || photoPrepareSeqRef.current !== seq) {
+          return;
+        }
+        if (!prepared.ok) {
+          setPhotoError(prepared.message);
+          event.target.value = '';
+          return;
+        }
+        const previewUrl = URL.createObjectURL(prepared.data.blob);
+        const selection = {
+          camisaId,
+          prepared: prepared.data,
+          previewUrl,
+        };
+        photoSelectionRef.current = selection;
+        setPhotoSelection(selection);
+      } catch {
+        if (!isMountedRef.current || photoPrepareSeqRef.current !== seq) {
+          return;
+        }
+        setPhotoError(
+          'Não foi possível processar a imagem selecionada no navegador.',
+        );
+        event.target.value = '';
+      } finally {
+        if (isMountedRef.current && photoPrepareSeqRef.current === seq) {
+          setPhotoPreparingId(null);
+        }
+      }
+    },
+    [clearPhotoSelection, removingPhotoId, uploadingPhotoId],
+  );
+
+  const handleUploadPhoto = useCallback(
+    async (camisa: CamisaItem): Promise<void> => {
+      if (
+        photoUploadLockRef.current ||
+        photoRemoveLockRef.current ||
+        editLockRef.current ||
+        deleteLockRef.current
+      ) {
+        return;
+      }
+      const selection = photoSelectionRef.current;
+      if (!selection || selection.camisaId !== camisa.id) {
+        setPhotoError(
+          'Selecione uma imagem JPEG ou PNG válida antes de enviar.',
+        );
+        return;
+      }
+
+      photoUploadLockRef.current = true;
+      setUploadingPhotoId(camisa.id);
+      setPhotoError(null);
+      setCatalogFeedback(null);
+
+      const controller = new AbortController();
+      photoUploadAbortRef.current = controller;
+
+      try {
+        const result = await enviarFotoCamisa(camisa.id, selection.prepared, {
+          signal: controller.signal,
+        });
+        if (!isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+        photoUploadAbortRef.current = null;
+        if (!result.ok) {
+          setPhotoError(result.message);
+          setCatalogFeedback({
+            type: 'error',
+            message: result.message,
+          });
+          return;
+        }
+
+        const savedMeta = result.data;
+        clearPhotoSelection();
+        setActivePhotoCamisaId(null);
+        setPhotoVersions((prev) => ({
+          ...prev,
+          [camisa.id]: (prev[camisa.id] ?? 0) + 1,
+        }));
+        setPhotoLoadErrors((prev) => {
+          if (!prev[camisa.id]) {
+            return prev;
+          }
+          const next = { ...prev };
+          delete next[camisa.id];
+          return next;
+        });
+
+        const refreshed = await loadCamisas({
+          query: activeQuery,
+          preserveErrorBanner: true,
+        });
+        if (!isMountedRef.current) {
+          return;
+        }
+
+        if (refreshed) {
+          setCatalogFeedback({
+            type: 'success',
+            message: `${camisa.tem_foto ? 'Fotografia substituída' : 'Fotografia adicionada'} na camisa #${camisa.id} (${camisa.equipe}): ${savedMeta.content_type} · ${formatBytesLabel(savedMeta.bytes)}.`,
+          });
+        } else {
+          setCatalogState((prev) =>
+            prev.status === 'loaded'
+              ? {
+                  status: 'loaded',
+                  items: prev.items.map((item) =>
+                    item.id === camisa.id ? { ...item, tem_foto: true } : item,
+                  ),
+                }
+              : prev,
+          );
+          setCatalogFeedback({
+            type: 'warning',
+            message: `Fotografia da camisa #${camisa.id} salva no PostgreSQL, mas não foi possível recarregar a listagem imediatamente. Use "Atualizar lista".`,
+          });
+        }
+      } catch (error) {
+        if (!isMountedRef.current) {
+          return;
+        }
+        photoUploadAbortRef.current = null;
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          const msg = `Falha inesperada ao enviar fotografia da camisa #${camisa.id}.`;
+          setPhotoError(msg);
+          setCatalogFeedback({ type: 'error', message: msg });
+        }
+      } finally {
+        photoUploadLockRef.current = false;
+        if (isMountedRef.current) {
+          setUploadingPhotoId(null);
+        }
+      }
+    },
+    [activeQuery, clearPhotoSelection, loadCamisas],
+  );
+
+  const handleRequestRemovePhoto = useCallback(
+    (camisaId: number): void => {
+      if (
+        isSavingEdit ||
+        deletingId !== null ||
+        uploadingPhotoId !== null ||
+        removingPhotoId !== null ||
+        photoPreparingId !== null
+      ) {
+        return;
+      }
+      resetCardPanels();
+      setCatalogFeedback(null);
+      setConfirmingRemovePhotoId(camisaId);
+    },
+    [
+      deletingId,
+      isSavingEdit,
+      photoPreparingId,
+      removingPhotoId,
+      resetCardPanels,
+      uploadingPhotoId,
+    ],
+  );
+
+  const handleCancelRemovePhoto = useCallback((): void => {
+    if (removingPhotoId !== null) {
+      return;
+    }
+    setConfirmingRemovePhotoId(null);
+  }, [removingPhotoId]);
+
+  const handleConfirmRemovePhoto = useCallback(
+    async (camisa: CamisaItem): Promise<void> => {
+      if (
+        photoRemoveLockRef.current ||
+        photoUploadLockRef.current ||
+        editLockRef.current ||
+        deleteLockRef.current
+      ) {
+        return;
+      }
+      photoRemoveLockRef.current = true;
+      setRemovingPhotoId(camisa.id);
+      setCatalogFeedback(null);
+
+      const controller = new AbortController();
+      photoRemoveAbortRef.current = controller;
+
+      try {
+        const result = await removerFotoCamisa(camisa.id, {
+          signal: controller.signal,
+        });
+        if (!isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+        photoRemoveAbortRef.current = null;
+        if (!result.ok) {
+          setCatalogFeedback({
+            type: 'error',
+            message: result.message,
+          });
+          if (result.kind === 'not_found') {
+            setConfirmingRemovePhotoId(null);
+            await loadCamisas({
+              query: activeQuery,
+              preserveErrorBanner: true,
+            });
+          }
+          return;
+        }
+
+        setConfirmingRemovePhotoId(null);
+        setPhotoVersions((prev) => ({
+          ...prev,
+          [camisa.id]: (prev[camisa.id] ?? 0) + 1,
+        }));
+        setPhotoLoadErrors((prev) => {
+          if (!prev[camisa.id]) {
+            return prev;
+          }
+          const next = { ...prev };
+          delete next[camisa.id];
+          return next;
+        });
+
+        const refreshed = await loadCamisas({
+          query: activeQuery,
+          preserveErrorBanner: true,
+        });
+        if (!isMountedRef.current) {
+          return;
+        }
+        if (refreshed) {
+          setCatalogFeedback({
+            type: 'success',
+            message: `Fotografia da camisa #${camisa.id} (${camisa.equipe}) removida. Os dados da camisa foram preservados.`,
+          });
+        } else {
+          setCatalogState((prev) =>
+            prev.status === 'loaded'
+              ? {
+                  status: 'loaded',
+                  items: prev.items.map((item) =>
+                    item.id === camisa.id ? { ...item, tem_foto: false } : item,
+                  ),
+                }
+              : prev,
+          );
+          setCatalogFeedback({
+            type: 'warning',
+            message: `Fotografia da camisa #${camisa.id} removida no PostgreSQL, mas não foi possível atualizar a listagem imediatamente. Use "Atualizar lista".`,
+          });
+        }
+      } catch (error) {
+        if (!isMountedRef.current) {
+          return;
+        }
+        photoRemoveAbortRef.current = null;
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          setCatalogFeedback({
+            type: 'error',
+            message: `Falha inesperada ao remover a fotografia da camisa #${camisa.id}.`,
+          });
+        }
+      } finally {
+        photoRemoveLockRef.current = false;
+        if (isMountedRef.current) {
+          setRemovingPhotoId(null);
+        }
+      }
+    },
+    [activeQuery, loadCamisas],
+  );
+
+  const handlePhotoImageError = useCallback((camisaId: number): void => {
+    setPhotoLoadErrors((prev) =>
+      prev[camisaId] ? prev : { ...prev, [camisaId]: true },
+    );
+  }, []);
+
+  const handlePhotoImageLoad = useCallback((camisaId: number): void => {
+    setPhotoLoadErrors((prev) => {
+      if (!prev[camisaId]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[camisaId];
+      return next;
+    });
+  }, []);
+
+  const handleRetryPhotoLoad = useCallback((camisaId: number): void => {
+    setPhotoLoadErrors((prev) => {
+      const next = { ...prev };
+      delete next[camisaId];
+      return next;
+    });
+    setPhotoVersions((prev) => ({
+      ...prev,
+      [camisaId]: (prev[camisaId] ?? 0) + 1,
+    }));
+  }, []);
+
   const isLoading = viewState.status === 'loading';
   const isCatalogLoading = catalogState.status === 'loading';
-  const isCatalogMutating = isSavingEdit || deletingId !== null;
+  const isCatalogMutating =
+    isSavingEdit ||
+    deletingId !== null ||
+    uploadingPhotoId !== null ||
+    removingPhotoId !== null ||
+    photoPreparingId !== null;
   const presentation = describeState(viewState);
   const resolvedResult =
     viewState.status === 'resolved' ? viewState.result : null;
@@ -1575,16 +2072,69 @@ export default function App() {
                       const isConfirmingDelete =
                         confirmingDeleteId === camisa.id;
                       const isDeletingThis = deletingId === camisa.id;
+                      const isPhotoPanelOpen =
+                        activePhotoCamisaId === camisa.id;
+                      const isConfirmingRemovePhoto =
+                        confirmingRemovePhotoId === camisa.id;
+                      const isUploadingPhotoThis =
+                        uploadingPhotoId === camisa.id;
+                      const isRemovingPhotoThis = removingPhotoId === camisa.id;
+                      const isPreparingPhotoThis =
+                        photoPreparingId === camisa.id;
+                      const cardPhotoSelection =
+                        photoSelection?.camisaId === camisa.id
+                          ? photoSelection
+                          : null;
+                      const hasPhotoLoadError = Boolean(
+                        photoLoadErrors[camisa.id],
+                      );
+                      const photoUrl = camisa.tem_foto
+                        ? getCamisaFotoUrl(camisa.id, photoVersions[camisa.id])
+                        : null;
 
                       return (
                         <li
                           key={camisa.id}
-                          className={`jersey-card${isEditing ? ' jersey-card--editing' : ''}`}
+                          className={`jersey-card${isEditing || isPhotoPanelOpen ? ' jersey-card--editing' : ''}`}
                         >
-                          <div className="jersey-card-art">
-                            <JerseyCardEmblem
-                              conservacao={camisa.conservacao}
-                            />
+                          <div
+                            className={`jersey-card-art${camisa.tem_foto && !hasPhotoLoadError ? ' jersey-card-art--photo' : ''}`}
+                          >
+                            {photoUrl && !hasPhotoLoadError ? (
+                              <img
+                                className="jersey-card-photo"
+                                src={photoUrl}
+                                alt={`Fotografia da camisa ${camisa.equipe} (${camisa.temporada} · ${camisa.modelo})`}
+                                referrerPolicy="no-referrer"
+                                loading="lazy"
+                                decoding="async"
+                                onError={() => handlePhotoImageError(camisa.id)}
+                                onLoad={() => handlePhotoImageLoad(camisa.id)}
+                              />
+                            ) : (
+                              <div className="jersey-card-placeholder">
+                                <JerseyCardEmblem
+                                  conservacao={camisa.conservacao}
+                                />
+                                <span className="jersey-art-placeholder-label">
+                                  {camisa.tem_foto && hasPhotoLoadError
+                                    ? 'Não foi possível carregar a fotografia'
+                                    : 'Sem fotografia'}
+                                </span>
+                                {camisa.tem_foto && hasPhotoLoadError && (
+                                  <button
+                                    type="button"
+                                    className="btn-link-clear"
+                                    onClick={() =>
+                                      handleRetryPhotoLoad(camisa.id)
+                                    }
+                                    disabled={isCatalogMutating}
+                                  >
+                                    Tentar exibir novamente
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           {isEditing ? (
@@ -1814,6 +2364,14 @@ export default function App() {
                                   </dd>
                                 </div>
                                 <div>
+                                  <dt>Fotografia</dt>
+                                  <dd>
+                                    {camisa.tem_foto
+                                      ? 'Adicionada'
+                                      : 'Sem foto'}
+                                  </dd>
+                                </div>
+                                <div>
                                   <dt>Cadastrada em</dt>
                                   <dd className="tabular-value">
                                     {formatTimestamp(camisa.created_at)}
@@ -1821,7 +2379,158 @@ export default function App() {
                                 </div>
                               </dl>
 
-                              {isConfirmingDelete ? (
+                              {isPhotoPanelOpen ? (
+                                <div
+                                  className="jersey-photo-panel"
+                                  role="region"
+                                  aria-label={`${camisa.tem_foto ? 'Substituir' : 'Adicionar'} fotografia da camisa #${camisa.id}`}
+                                >
+                                  <div className="form-field">
+                                    <label
+                                      htmlFor={`foto-input-${camisa.id}`}
+                                      className="form-label"
+                                    >
+                                      {camisa.tem_foto
+                                        ? 'Substituir fotografia (JPEG ou PNG)'
+                                        : 'Selecionar fotografia (JPEG ou PNG)'}
+                                    </label>
+                                    <input
+                                      id={`foto-input-${camisa.id}`}
+                                      name={`foto-${camisa.id}`}
+                                      type="file"
+                                      accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                                      className="jersey-file-input"
+                                      onChange={(event) =>
+                                        void handleSelectPhotoFile(
+                                          camisa.id,
+                                          event,
+                                        )
+                                      }
+                                      disabled={
+                                        isUploadingPhotoThis ||
+                                        isPreparingPhotoThis
+                                      }
+                                      aria-describedby={`foto-ajuda-${camisa.id}`}
+                                    />
+                                    <span
+                                      id={`foto-ajuda-${camisa.id}`}
+                                      className="form-hint"
+                                    >
+                                      Aceita JPEG ou PNG até 2 MiB (com
+                                      redimensionamento local automático se
+                                      necessário).
+                                    </span>
+                                  </div>
+
+                                  {isPreparingPhotoThis && (
+                                    <p
+                                      className="jersey-photo-status"
+                                      role="status"
+                                    >
+                                      Validando e preparando imagem no
+                                      navegador...
+                                    </p>
+                                  )}
+
+                                  {photoError && (
+                                    <div
+                                      className="form-feedback form-feedback--error"
+                                      role="alert"
+                                    >
+                                      {photoError}
+                                    </div>
+                                  )}
+
+                                  {cardPhotoSelection && (
+                                    <div className="jersey-photo-preview">
+                                      <img
+                                        src={cardPhotoSelection.previewUrl}
+                                        alt={`Pré-visualização da fotografia selecionada para a camisa #${camisa.id}`}
+                                        className="jersey-photo-preview-img"
+                                      />
+                                      <p className="jersey-photo-preview-meta tabular-value">
+                                        {cardPhotoSelection.prepared.contentType}{' '}
+                                        ·{' '}
+                                        {formatBytesLabel(
+                                          cardPhotoSelection.prepared.bytes,
+                                        )}{' '}
+                                        · {cardPhotoSelection.prepared.width}×
+                                        {cardPhotoSelection.prepared.height} px
+                                        {cardPhotoSelection.prepared
+                                          .compressedLocally
+                                          ? ` (reduzida localmente de ${formatBytesLabel(cardPhotoSelection.prepared.originalBytes)})`
+                                          : ''}
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  <div className="jersey-card-actions">
+                                    <button
+                                      type="button"
+                                      className="btn-primary"
+                                      onClick={() =>
+                                        void handleUploadPhoto(camisa)
+                                      }
+                                      disabled={
+                                        !cardPhotoSelection ||
+                                        isUploadingPhotoThis ||
+                                        isPreparingPhotoThis
+                                      }
+                                    >
+                                      {isUploadingPhotoThis
+                                        ? 'Enviando foto...'
+                                        : camisa.tem_foto
+                                          ? 'Confirmar substituição'
+                                          : 'Enviar foto'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-secondary"
+                                      onClick={handleCancelPhotoPanel}
+                                      disabled={isUploadingPhotoThis}
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : isConfirmingRemovePhoto ? (
+                                <div
+                                  className="jersey-delete-confirm"
+                                  role="region"
+                                  aria-label={`Confirmar remoção da fotografia da camisa #${camisa.id}`}
+                                >
+                                  <p className="jersey-delete-prompt">
+                                    Remover apenas a fotografia da camisa{' '}
+                                    <strong className="tabular-value">
+                                      #{camisa.id}
+                                    </strong>{' '}
+                                    ({camisa.equipe})? Os dados da camisa serão
+                                    mantidos.
+                                  </p>
+                                  <div className="jersey-card-actions">
+                                    <button
+                                      type="button"
+                                      className="btn-danger"
+                                      onClick={() =>
+                                        void handleConfirmRemovePhoto(camisa)
+                                      }
+                                      disabled={isRemovingPhotoThis}
+                                    >
+                                      {isRemovingPhotoThis
+                                        ? 'Removendo...'
+                                        : 'Confirmar remoção'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-secondary"
+                                      onClick={handleCancelRemovePhoto}
+                                      disabled={isRemovingPhotoThis}
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : isConfirmingDelete ? (
                                 <div
                                   className="jersey-delete-confirm"
                                   role="region"
@@ -1859,25 +2568,53 @@ export default function App() {
                                   </div>
                                 </div>
                               ) : (
-                                <div className="jersey-card-actions">
-                                  <button
-                                    type="button"
-                                    className="btn-secondary"
-                                    onClick={() => handleStartEdit(camisa)}
-                                    disabled={isCatalogMutating}
-                                  >
-                                    Editar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn-secondary btn-secondary--danger"
-                                    onClick={() =>
-                                      handleRequestDelete(camisa.id)
-                                    }
-                                    disabled={isCatalogMutating}
-                                  >
-                                    Excluir
-                                  </button>
+                                <div className="jersey-card-controls">
+                                  <div className="jersey-photo-actions">
+                                    <button
+                                      type="button"
+                                      className="btn-secondary"
+                                      onClick={() =>
+                                        handleOpenPhotoPanel(camisa.id)
+                                      }
+                                      disabled={isCatalogMutating}
+                                    >
+                                      {camisa.tem_foto
+                                        ? 'Substituir foto'
+                                        : 'Adicionar foto'}
+                                    </button>
+                                    {camisa.tem_foto && (
+                                      <button
+                                        type="button"
+                                        className="btn-secondary btn-secondary--danger"
+                                        onClick={() =>
+                                          handleRequestRemovePhoto(camisa.id)
+                                        }
+                                        disabled={isCatalogMutating}
+                                      >
+                                        Remover foto
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="jersey-card-actions">
+                                    <button
+                                      type="button"
+                                      className="btn-secondary"
+                                      onClick={() => handleStartEdit(camisa)}
+                                      disabled={isCatalogMutating}
+                                    >
+                                      Editar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-secondary btn-secondary--danger"
+                                      onClick={() =>
+                                        handleRequestDelete(camisa.id)
+                                      }
+                                      disabled={isCatalogMutating}
+                                    >
+                                      Excluir
+                                    </button>
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -1903,8 +2640,8 @@ export default function App() {
             <div className="overview-item">
               <h3 className="overview-title">01. Catálogo gerenciável</h3>
               <p className="overview-text">
-                Cadastro, pesquisa literal, edição dos quatro campos e exclusão
-                com confirmação explícita persistidos no PostgreSQL via API.
+                Cadastro, pesquisa literal, edição dos quatro campos, fotografia
+                JPEG/PNG e exclusão com confirmação explícita no PostgreSQL.
               </p>
             </div>
             <div className="overview-item">
