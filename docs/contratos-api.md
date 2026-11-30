@@ -20,4 +20,33 @@ Para o cliente, validar status e estrutura completa do JSON antes de interpretar
 
 A interface deve representar carregamento/erro e permitir nova tentativa manual ou limitada, sem polling agressivo. Dados simulados devem respeitar estes mesmos estados, mas não constituem prova de integração. Limites de conexão e SQL acima são distintos, não SLA nem limite global da requisição.
 
-Este documento é a fonte normativa do contrato HTTP/JSON; OpenAPI verifica aderência da implementação. A eventual organização de recursos de negócio sob `/api/v1/` (upstream `/v1/`) é proposta futura, não endpoint aprovado. Modelos, autenticação e regras de negócio exigem definição própria. O laboratório continua sem publicação à internet.
+Este documento é a fonte normativa do contrato HTTP/JSON; OpenAPI verifica aderência da implementação. A eventual organização de recursos de negócio sob `/api/v1/` (upstream `/v1/`) passa a incluir apenas o catálogo mínimo de camisas descrito abaixo. O laboratório continua sem autenticação e sem publicação à internet (inadequado para produção).
+
+---
+
+## Catálogo mínimo de camisas (`/v1/camisas`) — TKC-0026 Fase A
+
+> **Aviso:** endpoints sem autenticação neste corte; uso estritamente local no laboratório, inadequado para produção.
+
+### Campos do registro
+- `equipe`: `string` obrigatória (`1–120` caracteres após `trim`).
+- `temporada`: `string` obrigatória (`1–24` caracteres após `trim`, ex.: `2025` ou `2025/26`).
+- `modelo`: `string` obrigatória (`1–80` caracteres após `trim`, ex.: `titular`, `reserva`, `especial`).
+- `conservacao`: `string` obrigatória, enum exato `nova | excelente | boa | regular`.
+- `id`: inteiro gerado pelo banco (somente leitura).
+- `created_at`: timestamp ISO-8601 com fuso gerado pelo banco (somente leitura).
+
+### Endpoints
+- **Upstream `POST /v1/camisas`** (navegador mesma origem: `POST /api/v1/camisas`):
+  - Corpo JSON com exatamente os quatro campos (`equipe`, `temporada`, `modelo`, `conservacao`). Campos desconhecidos e entradas inválidas retornam `HTTP 422` JSON estruturado, sem detalhes internos.
+  - Sucesso: `HTTP 201 application/json` com o registro completo (`id`, `equipe`, `temporada`, `modelo`, `conservacao`, `created_at`).
+- **Upstream `GET /v1/camisas`** (navegador mesma origem: `GET /api/v1/camisas`):
+  - Sucesso: `HTTP 200 application/json` com `{"items": [...]}` ordenado decrescentemente por `id` (`ORDER BY id DESC`), limite máximo inicial de `100` registros. Lista vazia `{"items": []}` é válida.
+- **Indisponibilidade de banco (ambas as rotas):** `HTTP 503 application/json` com `{"error": "DB_UNAVAILABLE", "message": "Banco de dados indisponível"}`, sem senha, DSN, SQL, stack trace ou identificação do host.
+- **Rotas `/api` desconhecidas:** devem retornar `HTTP 404` JSON, nunca HTML da SPA.
+
+### Migração SQL (`src/backend/migrations/001_camisas.sql`)
+Migração aditiva e idempotente (`CREATE TABLE IF NOT EXISTS camisas ...`). Aplicar no PostgreSQL de laboratório sem destruir dados/volumes existentes, por exemplo:
+```bash
+psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f src/backend/migrations/001_camisas.sql
+```
