@@ -2,13 +2,13 @@
 
 **Projeto de validação:** TeamKitCollection  
 **Identificador:** COM-001  
-**Versão:** 0.5.0 — TKC-0019 P05, candidata (NÃO VIGENTE até aceite específico)  
+**Versão:** 0.6.0 — TKC-0031, CANDIDATA (NÃO VIGENTE até aceite específico)  
 **Estado:** ESPECIFICADO — registro documental disponível; bloqueio atômico, heartbeats automáticos e recuperação automática NÃO IMPLEMENTADOS  
 **Marco:** M3 (comunicação, tarefas e handoff); dependências e controle técnico de concorrência em M5  
 **Autoridade:** `AGENTS.md`, `IA/regras/constituicao.md` (GOV-001..005) e `IA/regras/seguranca.md` (SEC-001..010)  
 **Estado macro vigente:** `IA/PROJETO.md`; **índice de tarefas:** `IA/tarefas/indice.md`
 
-**Vigência:** a revisão 0.5.0 somente se torna vigente após revisão independente e aceite humano específico registrado em [TKC-0019](../tarefas/TKC-0019.md), confirmado no Git. Até esse aceite, aplicar [COM-001 v0.4.0](https://github.com/edinhogrubert/TeamKitCollection/blob/1ffc286427c159db8191ebbc3a1b1d5a752dff43/IA/regras/comunicacao.md), [AGENTS.md v0.2.0](https://github.com/edinhogrubert/TeamKitCollection/blob/1ffc286427c159db8191ebbc3a1b1d5a752dff43/AGENTS.md) e COM-002 vigente, conforme aceite [TKC-0017](https://github.com/edinhogrubert/TeamKitCollection/blob/db2393b66c7994f0d65236b7f5a67fdf604899dc/IA/tarefas/TKC-0017.md). Autorizações anteriores mantêm escopo e formato. Publicação candidata ou aceite normativo não autoriza por si só execução operacional.
+**Vigência:** a revisão 0.5.0 anterior (blob 773043eb1c2511ab89ce8f3a41cdffb909020f24, commit 8b09080) foi aceita em TKC-0019 C12 (db5d451); esse aceite não abrange as alterações da TKC-0031. A presente 0.6.0 é CANDIDATA e só entrará em vigor após revisão independente dos blobs finais e ratificação específica de HUMAN-001 registrada em TKC-0031. Até lá, prevalece o conteúdo 0.5.0 aceito; GOV/SEC/COM-002 e autorizações anteriores preservados. Publicação da candidata não autoriza operação.
 
 ## 1. Objetivo e limites
 
@@ -139,6 +139,12 @@ HUMAN-001 transporta a referência entre sessões; não existe acionamento autom
 - AGT-001 pode informar, em uma ordem transportada pelo humano, quais arquivos/IDs mudaram desde a última revisão *declarada* pelo destinatário, **sem afirmar que ele os leu** e sem acionar sessões automaticamente.
 
 **Teste documental proposto (não executado):** agente com revisão antiga e regra alterada; revisão antiga com commit novo apenas no produto; revisão desconhecida; mudança de segurança; diffs indisponíveis; contradição entre resumo e regra. Avaliar leituras efetivas e decisão segura, não somente a presença de um campo de versão.
+
+### 7.4 Versionamento e vigência das normas
+
+- Cada alteração material de conteúdo normativo gera **identificação de versão própria, não reutilizada** dentro daquele documento, desde sua publicação como candidata. A escolha de incremento deve considerar a natureza e o alcance da mudança; não há exigência de números iguais entre normas diferentes.
+- O cabeçalho de cada nova candidata deve distinguir versão candidata, versão vigente anterior e decisão/commit ou blob que sustenta essa vigência; a tarefa ou ordem aponta a revisão Git exata e os pareceres/aceites. **Publicação não significa vigência**, e um aceite antigo não se estende automaticamente a novo blob.
+- Para nova vigência são exigidas revisão independente e decisão humana específica, sob o rito aplicável. Documentos históricos com versão repetida ou cabeçalho obsoleto são reconciliados seletivamente, com trilha Git, sem reescrever aceites anteriores nem criar índice paralelo, formulário, rotina de auditoria periódica ou bloquear o desenvolvimento apenas para regularizar referências.
 
 ## 8. Autoria, registro e publicação
 
