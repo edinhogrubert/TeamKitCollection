@@ -2,7 +2,7 @@
 
 order_id: TKC-AUT-0030-P02
 task_id: TKC-0030
-status: AUTORIZADA — HUMAN-001 #TRUE P02 MEDIADO, C02 claim em preparação, execução sem vigência normativa
+status: EXECUTADA — C02 ENCERRADA; matriz de 21 destinos registrada, sem vigência normativa nem operação
 sender: AGT-001 IV — liderança técnica
 recipient: HUMAN-001 — decisão única expressa; AGT-001 IV executor documental após autorização
 authorization_provenance: PENDENTE — usar `TKC-AUT-0030-P02 @SHA #TRUE` referindo o commit desta proposta, MEDIADO
@@ -72,3 +72,11 @@ Quando e somente quando houver `#TRUE` referindo este SHA, verificação remota 
 
 - HUMAN-001 encaminhou expressamente `TKC-AUT-0030-P02 @d4aeb17 #TRUE` na conversa, referência publicada `d4aeb17c95b71f55f588db7df0e1916215b51924`; origem **MEDIADO**, não autenticação independente de identidade. Autorizada apenas a matriz individual de 21 destinos, o parágrafo bloqueante do índice, tarefas e linha própria, sem execução de produto/VM/host, sem alteração normativa.
 - AGT-001 IV assume C02 de saneamento documental sob base `d4aeb17c95b71f55f588db7df0e1916215b51924`, sem posse ativa prévia observada no índice. Antes de editar outras tarefas, publicar e confirmar remotamente o claim `TKC-0030-C02` na tarefa 0030 e na linha respectiva do índice. Essa posse não confere revisão independente nem transforma qualquer entrega técnica em teste reexecutado.
+
+## C02 — Encerramento documental da autorização P02
+
+- HUMAN-001 autorizou `TKC-AUT-0030-P02 @d4aeb17 #TRUE` (MEDIADO), sem autorização de execução operacional; claim foi confirmado no Git em tarefa `637be40b5bd8b82a32e95d23ca2424ee5f712689` e índice `696641cdb2f311c4f2b54db0d78e4875e3cdbb53` antes de editar tarefas históricas.
+- Os **21 destinos individualizados** desta ordem foram gravados nas 21 tarefas e nas suas linhas do índice, incluindo TKC-0030 em `2fa78d904f379e5c770e2312e530364f7e38b647`; índice final `740c69ab96300edc134af9318f5a07f6c4d542ff`, 31 linhas: **27 CONCLUIDA, 3 CANCELADA, 1 EM_REVISAO (TKC-0020)**.
+- O parágrafo inicial bloqueante de 2026-11-29 foi substituído pela declaração de estado atual aprovada, sem revogar retrospectivamente a ordem histórica; ausência factual de rootless superada no laboratório, mas sem homologação geral de segurança/VM/produção. Nenhuma tarefa antes concluída foi reaberta. CANCELADA para 0004/0018/0022 preserva seus eventos antigos. A única pendência válida, TKC-0020, identifica evidência faltante, riscos, responsáveis e gatilho.
+- **Escopo final:** somente os 21 registros de tarefa previstos, este documento e `IA/tarefas/indice.md` (21 linhas + parágrafo de estado); não houve escrita em `AGENTS.md`, COM, GOV, SEC, `IA/PROJETO.md`, produto, scripts, infraestrutura, banco de dados, VM, host, permissões ou tarefas alheias. A conferência final de diff e dos estados deverá ser registrada pela liderança no retorno ao HUMAN-001; sem reabrir a AUT para repetição de controle.
+- Posse `TKC-0030-C02` encerrada; P02 consumida; nenhum aceite de riscos ou trabalho futuro foi presumido desta autorização. Custo financeiro não medido; nenhuma operação faturável deliberada.
