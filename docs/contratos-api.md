@@ -40,9 +40,17 @@ Este documento é a fonte normativa do contrato HTTP/JSON; OpenAPI verifica ader
 - **Upstream `POST /v1/camisas`** (navegador mesma origem: `POST /api/v1/camisas`):
   - Corpo JSON com exatamente os quatro campos (`equipe`, `temporada`, `modelo`, `conservacao`). Campos desconhecidos e entradas inválidas retornam `HTTP 422` JSON estruturado, sem detalhes internos.
   - Sucesso: `HTTP 201 application/json` com o registro completo (`id`, `equipe`, `temporada`, `modelo`, `conservacao`, `created_at`).
-- **Upstream `GET /v1/camisas`** (navegador mesma origem: `GET /api/v1/camisas`):
+- **Upstream `GET /v1/camisas` e `GET /v1/camisas?q=texto`** (navegador mesma origem: `GET /api/v1/camisas`):
+  - `q` opcional: busca no banco por substring literal case-insensitive em `equipe`, `temporada` ou `modelo` (caracteres `%`, `_` e `\` tratados literalmente, não como curingas). `q` somente com espaços equivale a filtro ausente; máximo de `80` caracteres após `trim` (`HTTP 422` se exceder). A pesquisa alcança registros além dos primeiros `100` do catálogo.
   - Sucesso: `HTTP 200 application/json` com `{"items": [...]}` ordenado decrescentemente por `id` (`ORDER BY id DESC`), limite máximo inicial de `100` registros. Lista vazia `{"items": []}` é válida.
-- **Indisponibilidade de banco (ambas as rotas):** `HTTP 503 application/json` com `{"error": "DB_UNAVAILABLE", "message": "Banco de dados indisponível"}`, sem senha, DSN, SQL, stack trace ou identificação do host.
+- **Upstream `PUT /v1/camisas/{id}`** (navegador mesma origem: `PUT /api/v1/camisas/{id}`):
+  - Substituição dos quatro campos obrigatórios (`equipe`, `temporada`, `modelo`, `conservacao`) com mesmas restrições e `extra="forbid"` do cadastro.
+  - Sucesso: `HTTP 200 application/json` com o registro atualizado, preservando `id` e `created_at`.
+  - `id` inválido ou payload inválido: `HTTP 422` estruturado; `id` inexistente: `HTTP 404` JSON `{"error": "NOT_FOUND"}`.
+- **Upstream `DELETE /v1/camisas/{id}`** (navegador mesma origem: `DELETE /api/v1/camisas/{id}`):
+  - Exclusão individual e definitiva (sem exclusão em massa).
+  - Sucesso: `HTTP 204` sem corpo; `id` inválido: `HTTP 422`; `id` inexistente: `HTTP 404` JSON `{"error": "NOT_FOUND"}`.
+- **Indisponibilidade de banco (`GET`/`POST`/`PUT`/`DELETE`):** `HTTP 503 application/json` com `{"error": "DB_UNAVAILABLE", "message": "Banco de dados indisponível"}`, sem senha, DSN, SQL, stack trace ou identificação do host.
 - **Rotas `/api` desconhecidas:** devem retornar `HTTP 404` JSON, nunca HTML da SPA.
 
 ### Migração SQL (`src/backend/migrations/001_camisas.sql`)

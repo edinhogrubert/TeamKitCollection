@@ -1,8 +1,16 @@
 """API HTTP mínima do TeamKitCollection (uso estritamente local, sem autenticação)."""
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Path, Query, Response
 from fastapi.responses import JSONResponse
 
-from src.backend.camisas import CamisaCreate, CamisaItem, CamisaListResponse, criar_camisa, listar_camisas
+from src.backend.camisas import (
+    CamisaCreate,
+    CamisaItem,
+    CamisaListResponse,
+    atualizar_camisa,
+    criar_camisa,
+    excluir_camisa,
+    listar_camisas,
+)
 from src.backend.db import check_database
 
 app = FastAPI(
@@ -20,6 +28,7 @@ _DB_UNAVAILABLE_API = {
     "error": "DB_UNAVAILABLE",
     "message": "Banco de dados indisponível",
 }
+_NOT_FOUND_API = {"error": "NOT_FOUND"}
 _DB_UNAVAILABLE_503_DOC = {
     "description": "Banco de dados indisponível",
     "content": {
@@ -34,6 +43,20 @@ _DB_UNAVAILABLE_503_DOC = {
                 "additionalProperties": False,
             },
             "example": _DB_UNAVAILABLE_API,
+        }
+    },
+}
+_NOT_FOUND_404_DOC = {
+    "description": "Registro não encontrado",
+    "content": {
+        "application/json": {
+            "schema": {
+                "type": "object",
+                "properties": {"error": {"type": "string", "enum": ["NOT_FOUND"]}},
+                "required": ["error"],
+                "additionalProperties": False,
+            },
+            "example": _NOT_FOUND_API,
         }
     },
 }
@@ -91,8 +114,54 @@ def post_camisa(payload: CamisaCreate):
     response_model=CamisaListResponse,
     responses={503: _DB_UNAVAILABLE_503_DOC},
 )
-def get_camisas():
+def get_camisas(q: str | None = Query(default=None)):
+    filtro = q.strip() if q is not None else None
+    if filtro is not None and len(filtro) > 80:
+        raise HTTPException(
+            status_code=422,
+            detail=[
+                {
+                    "loc": ["query", "q"],
+                    "msg": "String should have at most 80 characters",
+                    "type": "string_too_long",
+                }
+            ],
+        )
     try:
-        return CamisaListResponse(items=listar_camisas(limit=100))
+        return CamisaListResponse(items=listar_camisas(limit=100, q=filtro or None))
     except Exception:
         return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)
+
+
+@app.put(
+    "/v1/camisas/{camisa_id}",
+    status_code=200,
+    response_model=CamisaItem,
+    responses={404: _NOT_FOUND_404_DOC, 503: _DB_UNAVAILABLE_503_DOC},
+)
+def put_camisa(
+    payload: CamisaCreate,
+    camisa_id: int = Path(..., ge=1),
+):
+    try:
+        updated = atualizar_camisa(camisa_id, payload)
+    except Exception:
+        return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)
+    if updated is None:
+        return JSONResponse(status_code=404, content=_NOT_FOUND_API)
+    return updated
+
+
+@app.delete(
+    "/v1/camisas/{camisa_id}",
+    status_code=204,
+    responses={404: _NOT_FOUND_404_DOC, 503: _DB_UNAVAILABLE_503_DOC},
+)
+def delete_camisa(camisa_id: int = Path(..., ge=1)):
+    try:
+        deleted = excluir_camisa(camisa_id)
+    except Exception:
+        return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)
+    if not deleted:
+        return JSONResponse(status_code=404, content=_NOT_FOUND_API)
+    return Response(status_code=204)
