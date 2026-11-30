@@ -25,6 +25,7 @@ PORT="${TKC_WEB_PORT:-4173}"
 STATE_DIR="${TKC_WEB_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/teamkitcollection-web-lab}"
 PID_FILE="$STATE_DIR/vite-preview.pid"
 LOG_FILE="$STATE_DIR/vite-preview.log"
+FRONTEND_SOURCE_FILE="$STATE_DIR/frontend-source.sha"
 BACKEND_USER="${TKC_BACKEND_USER:-agt-003}"
 BACKEND_UID="${TKC_BACKEND_UID:-1001}"
 BACKEND_HOME="${TKC_BACKEND_HOME:-/home/${BACKEND_USER}}"
@@ -56,12 +57,32 @@ run_npm() {
     fi
 }
 
-pid_is_alive() {
+current_source_sha() {
+    git -C "$ROOT_DIR" rev-parse HEAD 2>/dev/null || true
+}
+
+pid_is_ours() {
     [[ -s "$PID_FILE" ]] || return 1
-    local pid
+    local pid cwd cmdline
     pid="$(<"$PID_FILE")"
     [[ "$pid" =~ ^[0-9]+$ ]] || return 1
-    kill -0 "$pid" 2>/dev/null
+    kill -0 "$pid" 2>/dev/null || return 1
+    cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+    [[ "$cwd" == "$FRONTEND_DIR" ]] || return 1
+    cmdline="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
+    [[ "$cmdline" == *"$FRONTEND_DIR/node_modules/.bin/vite"* ]] || return 1
+    [[ "$cmdline" == *"--port $PORT"* ]]
+}
+
+pid_is_alive() {
+    pid_is_ours
+}
+
+served_version_is_current() {
+    local source_sha
+    source_sha="$(current_source_sha)"
+    [[ -n "$source_sha" && -s "$FRONTEND_SOURCE_FILE" ]] || return 1
+    [[ "$(<"$FRONTEND_SOURCE_FILE")" == "$source_sha" ]]
 }
 
 http_status() {
@@ -150,6 +171,21 @@ wait_http() {
     return 1
 }
 
+stop_frontend() {
+    if pid_is_ours; then
+        local pid
+        pid="$(<"$PID_FILE")"
+        kill "$pid" 2>/dev/null || true
+        for _ in {1..20}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.25
+        done
+        kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null || true
+        ok "Preview parado (PID $pid); artefatos do projeto preservados."
+    fi
+    rm -f -- "$PID_FILE" "$FRONTEND_SOURCE_FILE"
+}
+
 ensure_build() {
     [[ -f "$FRONTEND_DIR/package-lock.json" ]] || die 'package-lock.json ausente; a Fase B exige lock versionado.'
     if [[ ! -x "$FRONTEND_DIR/node_modules/.bin/vite" ]]; then
@@ -161,11 +197,19 @@ ensure_build() {
 }
 
 start() {
-    if pid_is_alive; then
-        status
-        return 0
-    fi
+    local source_sha
     mkdir -p "$STATE_DIR"
+    if pid_is_alive; then
+        if served_version_is_current; then
+            status
+            return $?
+        fi
+        info 'Preview ativo, mas a versão servida está desatualizada; reiniciando somente o frontend.'
+        stop_frontend
+    elif [[ -s "$PID_FILE" ]]; then
+        info 'PID do preview não pertence a este clone; preservando o processo externo e limpando apenas o estado do AGT-003.'
+        rm -f -- "$PID_FILE" "$FRONTEND_SOURCE_FILE"
+    fi
     backend_start
     ensure_build
     rm -f -- "$PID_FILE"
@@ -182,6 +226,8 @@ start() {
         stop >/dev/null 2>&1 || true
         die 'Preview não respondeu HTTP 200 em loopback.'
     fi
+    source_sha="$(current_source_sha)"
+    [[ -n "$source_sha" ]] && printf '%s\n' "$source_sha" > "$FRONTEND_SOURCE_FILE"
     ok "Preview ativo: http://127.0.0.1:${PORT}/ (PID $(<"$PID_FILE"))"
 }
 
@@ -192,27 +238,18 @@ status() {
         printf 'status=stopped\nurl=http://127.0.0.1:%s/\n' "$PORT"
         return $((backend_rc || 1))
     fi
-    local code
+    local code version
     code="$(http_status 2>/dev/null || true)"
-    printf 'status=running\npid=%s\nurl=http://127.0.0.1:%s/\nhttp=%s\nlog=%s\n' \
-        "$(<"$PID_FILE")" "$PORT" "${code:-000}" "$LOG_FILE"
-    [[ "$code" == 200 ]] || frontend_rc=1
+    version='stale-or-unknown'
+    served_version_is_current && version='current'
+    printf 'status=running\npid=%s\nurl=http://127.0.0.1:%s/\nhttp=%s\nversion=%s\nlog=%s\n' \
+        "$(<"$PID_FILE")" "$PORT" "${code:-000}" "$version" "$LOG_FILE"
+    [[ "$code" == 200 && "$version" == current ]] || frontend_rc=1
     return $((backend_rc || frontend_rc))
 }
 
 stop() {
-    if pid_is_alive; then
-        local pid
-        pid="$(<"$PID_FILE")"
-        kill "$pid" 2>/dev/null || true
-        for _ in {1..20}; do
-            kill -0 "$pid" 2>/dev/null || break
-            sleep 0.25
-        done
-        kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null || true
-        ok "Preview parado (PID $pid); artefatos do projeto preservados."
-    fi
-    rm -f -- "$PID_FILE"
+    stop_frontend
     backend_stop
     printf 'status=stopped\n'
 }
