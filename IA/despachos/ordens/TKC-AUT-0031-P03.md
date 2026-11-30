@@ -3,7 +3,7 @@
 order_id: TKC-AUT-0031-P03
 task_id: TKC-0031
 request_type: PROPOSTA DE AUTORIZACAO NORMATIVA — FLUXO SEPARADO
-status: PENDENTE — sem vigência, sem autorização operacional
+status: SUBSTITUIDA — PROPOSTA PENDENTE SUPERADA PELA P04; NÃO EXECUTAR
 recipient: HUMAN-001 (decisão); AGT-001 IV (executor após #TRUE); AGT-002 (revisor distinto do delta)
 sender: AGT-001 IV — liderança técnica
 authorization_state: PENDENTE; a conclusão AGT-002 e a aprovação de mérito não substituem a decisão humana
@@ -49,3 +49,7 @@ Apenas as atuais linhas `**Versão:** ...` e `**Vigência:** ...` do cabeçalho 
 - Após parecer, HUMAN-001 recebe proposta final específica para **ratificar ou negar vigência** dos blobs completos finais, incluindo eventuais ressalvas; nenhuma vigência automática por P03.
 
 Critério de aceite desta execução: exatamente as quatro linhas de cabeçalho alteradas e rastreadas por SHA, nenhum outro comportamento normativo modificado, preservada a aprovação com ressalvas do P02. Risco/limites R$0 e nenhuma interferência na TKC-0029. Sem autorização humana, manter tarefa EM_REVISAO e normas candidatas.
+
+## Encerramento da proposta não autorizada
+
+A proposta P03 original (`795538b741aa4d21df9ff1243916719b4973bcc8`) não recebeu autorização humana. Após auditoria complementar AGT-002 encaminhada por HUMAN-001 (RELATADO/MEDIADO), AGT-001 IV substituiu-a pela nova proposta `IA/despachos/ordens/TKC-AUT-0031-P04.md`, com candidatas AGENTS **0.4.0** e COM-001 **0.6.0**, mais regra de versionamento. **Não encaminhar nem aceitar `TKC-AUT-0031-P03 @795538b #TRUE` como autorização atual**: uma aprovação futura requer a versão P04 inequívoca. Esta atualização não altera normas nem ratifica vigência.
