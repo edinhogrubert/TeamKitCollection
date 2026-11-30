@@ -1,8 +1,8 @@
 # AGENTS.md — Contrato de Entrada e Governança de Agentes
 
-**Projeto:** TeamKitCollection | **Versão:** 0.3.0 — TKC-0019 P05, candidata (NÃO VIGENTE até aceite específico)
+**Projeto:** TeamKitCollection | **Versão:** 0.4.0 — TKC-0031, CANDIDATA (NÃO VIGENTE até aceite específico)
 **Aplicabilidade:** todos os agentes, independentemente de fornecedor, modelo ou sessão.
-**Vigência:** a revisão 0.3.0 somente se torna vigente após revisão independente e aceite humano específico registrado em [TKC-0019](IA/tarefas/TKC-0019.md), confirmado no Git. Até esse aceite, aplicar [AGENTS.md v0.2.0](https://github.com/edinhogrubert/TeamKitCollection/blob/1ffc286427c159db8191ebbc3a1b1d5a752dff43/AGENTS.md), [COM-001 v0.4.0](https://github.com/edinhogrubert/TeamKitCollection/blob/1ffc286427c159db8191ebbc3a1b1d5a752dff43/IA/regras/comunicacao.md) e COM-002 vigente, conforme aceite [TKC-0017](https://github.com/edinhogrubert/TeamKitCollection/blob/db2393b66c7994f0d65236b7f5a67fdf604899dc/IA/tarefas/TKC-0017.md). Autorizações anteriores mantêm escopo e formato. Publicação candidata ou aceite normativo não autoriza por si só execução operacional.
+**Vigência:** a revisão 0.3.0 anterior (blob efaae741c10cc9ea6a0bb81c48bd4c5f04c46ada, commit ece0a22) foi aceita em TKC-0019 C12 (db5d451); esse aceite não abrange as alterações da TKC-0031. A presente 0.4.0 é CANDIDATA e só entrará em vigor após revisão independente dos blobs finais e ratificação específica de HUMAN-001 registrada em TKC-0031. Até lá, prevalece o conteúdo 0.3.0 aceito; GOV/SEC/COM-002 e autorizações anteriores preservados. Publicação da candidata não autoriza operação.
 
 ## Atribuição vigente — fase experimental
 
