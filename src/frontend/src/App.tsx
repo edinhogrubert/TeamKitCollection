@@ -9,11 +9,12 @@ import {
 import { checkSystemHealth, isMockModeEnabled } from './services/api';
 import {
   atualizarCamisa,
+  buildCamisasListUrl,
   cadastrarCamisa,
   excluirCamisa,
   listarCamisas,
   validateCamisaDraft,
-  validateSearchQuery,
+  validateCatalogFilters,
 } from './services/camisas';
 import {
   enviarFotoCamisa,
@@ -26,11 +27,19 @@ import {
   CAMISAS_ENDPOINT,
   CONSERVACAO_LABELS,
   CONSERVACAO_VALUES,
+  DEFAULT_CATALOG_FILTERS,
+  FOTO_FILTRO_LABELS,
+  FOTO_FILTRO_VALUES,
+  ORDEM_CATALOGO_LABELS,
+  ORDEM_CATALOGO_VALUES,
   SEARCH_QUERY_MAX_LENGTH,
   type CamisaFormDraft,
   type CamisaItem,
   type CamisaValidationErrors,
+  type CatalogFilters,
   type Conservacao,
+  type FotoFiltro,
+  type OrdemCatalogo,
   type PreparedFotoFile,
 } from './types/camisas';
 import {
@@ -77,6 +86,40 @@ const INITIAL_DRAFT: CamisaFormDraft = {
   modelo: '',
   conservacao: '',
 };
+
+const CATALOG_MAX_RESULTS = 100;
+
+function hasNarrowingFilter(filters: CatalogFilters): boolean {
+  return (
+    filters.query !== '' ||
+    filters.conservacao !== '' ||
+    filters.foto !== ''
+  );
+}
+
+function hasActiveFilterOrSort(filters: CatalogFilters): boolean {
+  return (
+    hasNarrowingFilter(filters) ||
+    filters.ordem !== DEFAULT_CATALOG_FILTERS.ordem
+  );
+}
+
+function formatActiveCriteriaSummary(filters: CatalogFilters): string {
+  const parts: string[] = [];
+  if (filters.query !== '') {
+    parts.push(`Busca: “${filters.query}”`);
+  }
+  if (filters.conservacao !== '') {
+    parts.push(`Conservação: ${CONSERVACAO_LABELS[filters.conservacao]}`);
+  }
+  if (filters.foto !== '') {
+    parts.push(`Fotografia: ${FOTO_FILTRO_LABELS[filters.foto]}`);
+  }
+  if (filters.ordem !== DEFAULT_CATALOG_FILTERS.ordem || parts.length > 0) {
+    parts.push(`Ordem: ${ORDEM_CATALOGO_LABELS[filters.ordem]}`);
+  }
+  return parts.join(' · ');
+}
 
 const MOCK_SCENARIO_OPTIONS: ReadonlyArray<{
   readonly id: MockScenarioId;
@@ -443,9 +486,13 @@ export default function App() {
   const [catalogState, setCatalogState] = useState<CatalogListState>({
     status: 'loading',
   });
-  const [searchInput, setSearchInput] = useState<string>('');
-  const [activeQuery, setActiveQuery] = useState<string>('');
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [filterDraft, setFilterDraft] = useState<CatalogFilters>(
+    DEFAULT_CATALOG_FILTERS,
+  );
+  const [activeFilters, setActiveFilters] = useState<CatalogFilters>(
+    DEFAULT_CATALOG_FILTERS,
+  );
+  const [filterError, setFilterError] = useState<string | null>(null);
 
   const [draft, setDraft] = useState<CamisaFormDraft>(INITIAL_DRAFT);
   const [fieldErrors, setFieldErrors] = useState<CamisaValidationErrors>({});
@@ -554,7 +601,7 @@ export default function App() {
 
   const loadCamisas = useCallback(
     async (options?: {
-      readonly query?: string;
+      readonly filters?: CatalogFilters;
       readonly preserveErrorBanner?: boolean;
     }): Promise<boolean> => {
       if (catalogListAbortRef.current) {
@@ -573,7 +620,7 @@ export default function App() {
 
       try {
         const result = await listarCamisas({
-          query: options?.query,
+          filters: options?.filters,
           signal: controller.signal,
         });
 
@@ -620,7 +667,7 @@ export default function App() {
 
   useEffect(() => {
     isMountedRef.current = true;
-    void loadCamisas({ query: '' });
+    void loadCamisas({ filters: DEFAULT_CATALOG_FILTERS });
 
     return () => {
       isMountedRef.current = false;
@@ -747,7 +794,7 @@ export default function App() {
     setConfirmingDeleteId(null);
   }, [clearPhotoSelection]);
 
-  const handleSearchSubmit = useCallback(
+  const handleFiltersSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>): Promise<void> => {
       event.preventDefault();
       if (
@@ -759,30 +806,31 @@ export default function App() {
         return;
       }
 
-      const check = validateSearchQuery(searchInput);
+      const check = validateCatalogFilters(filterDraft);
       if (!check.valid) {
-        setSearchError(check.message);
+        setFilterError(check.message);
         return;
       }
 
-      setSearchError(null);
+      setFilterDraft(check.filters);
+      setFilterError(null);
       setCatalogFeedback(null);
       resetCardPanels();
-      setActiveQuery(check.query);
-      await loadCamisas({ query: check.query });
+      setActiveFilters(check.filters);
+      await loadCamisas({ filters: check.filters });
     },
     [
       deletingId,
+      filterDraft,
       isSavingEdit,
       loadCamisas,
       removingPhotoId,
       resetCardPanels,
-      searchInput,
       uploadingPhotoId,
     ],
   );
 
-  const handleClearSearch = useCallback(async (): Promise<void> => {
+  const handleClearFilters = useCallback(async (): Promise<void> => {
     if (
       isSavingEdit ||
       deletingId !== null ||
@@ -792,12 +840,12 @@ export default function App() {
       return;
     }
 
-    setSearchInput('');
-    setSearchError(null);
+    setFilterDraft(DEFAULT_CATALOG_FILTERS);
+    setFilterError(null);
     setCatalogFeedback(null);
     resetCardPanels();
-    setActiveQuery('');
-    await loadCamisas({ query: '' });
+    setActiveFilters(DEFAULT_CATALOG_FILTERS);
+    await loadCamisas({ filters: DEFAULT_CATALOG_FILTERS });
   }, [
     deletingId,
     isSavingEdit,
@@ -853,14 +901,14 @@ export default function App() {
 
         const saved = result.data;
         setDraft(INITIAL_DRAFT);
-        setSearchInput('');
-        setSearchError(null);
-        setActiveQuery('');
+        setFilterDraft(DEFAULT_CATALOG_FILTERS);
+        setFilterError(null);
+        setActiveFilters(DEFAULT_CATALOG_FILTERS);
         resetCardPanels();
         setCatalogFeedback(null);
 
         const refreshed = await loadCamisas({
-          query: '',
+          filters: DEFAULT_CATALOG_FILTERS,
           preserveErrorBanner: true,
         });
         if (!isMountedRef.current) {
@@ -1007,7 +1055,7 @@ export default function App() {
           if (result.kind === 'not_found') {
             setEditingId(null);
             await loadCamisas({
-              query: activeQuery,
+              filters: activeFilters,
               preserveErrorBanner: true,
             });
           }
@@ -1020,17 +1068,23 @@ export default function App() {
         setEditErrors({});
 
         const refreshed = await loadCamisas({
-          query: activeQuery,
+          filters: activeFilters,
           preserveErrorBanner: true,
         });
         if (!isMountedRef.current) {
           return;
         }
 
+        const leftConservationFilter =
+          activeFilters.conservacao !== '' &&
+          updated.conservacao !== activeFilters.conservacao;
+
         if (refreshed) {
           setCatalogFeedback({
             type: 'success',
-            message: `Camisa #${updated.id} atualizada: ${updated.equipe} · ${updated.temporada} · ${updated.modelo} (${CONSERVACAO_LABELS[updated.conservacao]}).`,
+            message: leftConservationFilter
+              ? `Camisa #${updated.id} atualizada: ${updated.equipe} · ${updated.temporada} · ${updated.modelo} (${CONSERVACAO_LABELS[updated.conservacao]}). Como o filtro de conservação “${CONSERVACAO_LABELS[activeFilters.conservacao as Conservacao]}” está ativo, o registro saiu da visualização atual.`
+              : `Camisa #${updated.id} atualizada: ${updated.equipe} · ${updated.temporada} · ${updated.modelo} (${CONSERVACAO_LABELS[updated.conservacao]}).`,
           });
         } else {
           setCatalogFeedback({
@@ -1056,7 +1110,7 @@ export default function App() {
         }
       }
     },
-    [activeQuery, editDraft, loadCamisas],
+    [activeFilters, editDraft, loadCamisas],
   );
 
   const handleRequestDelete = useCallback(
@@ -1128,7 +1182,7 @@ export default function App() {
           if (result.kind === 'not_found') {
             setConfirmingDeleteId(null);
             await loadCamisas({
-              query: activeQuery,
+              filters: activeFilters,
               preserveErrorBanner: true,
             });
           }
@@ -1138,7 +1192,7 @@ export default function App() {
         setConfirmingDeleteId(null);
 
         const refreshed = await loadCamisas({
-          query: activeQuery,
+          filters: activeFilters,
           preserveErrorBanner: true,
         });
         if (!isMountedRef.current) {
@@ -1174,7 +1228,7 @@ export default function App() {
         }
       }
     },
-    [activeQuery, loadCamisas],
+    [activeFilters, loadCamisas],
   );
 
   const handleOpenPhotoPanel = useCallback(
@@ -1327,26 +1381,32 @@ export default function App() {
         });
 
         const refreshed = await loadCamisas({
-          query: activeQuery,
+          filters: activeFilters,
           preserveErrorBanner: true,
         });
         if (!isMountedRef.current) {
           return;
         }
 
+        const leftPhotoFilter = activeFilters.foto === 'sem';
+
         if (refreshed) {
           setCatalogFeedback({
             type: 'success',
-            message: `${camisa.tem_foto ? 'Fotografia substituída' : 'Fotografia adicionada'} na camisa #${camisa.id} (${camisa.equipe}): ${savedMeta.content_type} · ${formatBytesLabel(savedMeta.bytes)}.`,
+            message: leftPhotoFilter
+              ? `${camisa.tem_foto ? 'Fotografia substituída' : 'Fotografia adicionada'} na camisa #${camisa.id} (${camisa.equipe}): ${savedMeta.content_type} · ${formatBytesLabel(savedMeta.bytes)}. Como o filtro “Sem foto” está ativo, a camisa saiu da visualização atual.`
+              : `${camisa.tem_foto ? 'Fotografia substituída' : 'Fotografia adicionada'} na camisa #${camisa.id} (${camisa.equipe}): ${savedMeta.content_type} · ${formatBytesLabel(savedMeta.bytes)}.`,
           });
         } else {
           setCatalogState((prev) =>
             prev.status === 'loaded'
               ? {
                   status: 'loaded',
-                  items: prev.items.map((item) =>
-                    item.id === camisa.id ? { ...item, tem_foto: true } : item,
-                  ),
+                  items: leftPhotoFilter
+                    ? prev.items.filter((item) => item.id !== camisa.id)
+                    : prev.items.map((item) =>
+                        item.id === camisa.id ? { ...item, tem_foto: true } : item,
+                      ),
                 }
               : prev,
           );
@@ -1372,7 +1432,7 @@ export default function App() {
         }
       }
     },
-    [activeQuery, clearPhotoSelection, loadCamisas],
+    [activeFilters, clearPhotoSelection, loadCamisas],
   );
 
   const handleRequestRemovePhoto = useCallback(
@@ -1440,7 +1500,7 @@ export default function App() {
           if (result.kind === 'not_found') {
             setConfirmingRemovePhotoId(null);
             await loadCamisas({
-              query: activeQuery,
+              filters: activeFilters,
               preserveErrorBanner: true,
             });
           }
@@ -1462,25 +1522,32 @@ export default function App() {
         });
 
         const refreshed = await loadCamisas({
-          query: activeQuery,
+          filters: activeFilters,
           preserveErrorBanner: true,
         });
         if (!isMountedRef.current) {
           return;
         }
+
+        const leftPhotoFilter = activeFilters.foto === 'com';
+
         if (refreshed) {
           setCatalogFeedback({
             type: 'success',
-            message: `Fotografia da camisa #${camisa.id} (${camisa.equipe}) removida. Os dados da camisa foram preservados.`,
+            message: leftPhotoFilter
+              ? `Fotografia da camisa #${camisa.id} (${camisa.equipe}) removida. Os dados da camisa foram preservados. Como o filtro “Com foto” está ativo, a camisa saiu da visualização atual.`
+              : `Fotografia da camisa #${camisa.id} (${camisa.equipe}) removida. Os dados da camisa foram preservados.`,
           });
         } else {
           setCatalogState((prev) =>
             prev.status === 'loaded'
               ? {
                   status: 'loaded',
-                  items: prev.items.map((item) =>
-                    item.id === camisa.id ? { ...item, tem_foto: false } : item,
-                  ),
+                  items: leftPhotoFilter
+                    ? prev.items.filter((item) => item.id !== camisa.id)
+                    : prev.items.map((item) =>
+                        item.id === camisa.id ? { ...item, tem_foto: false } : item,
+                      ),
                 }
               : prev,
           );
@@ -1507,7 +1574,7 @@ export default function App() {
         }
       }
     },
-    [activeQuery, loadCamisas],
+    [activeFilters, loadCamisas],
   );
 
   const handlePhotoImageError = useCallback((camisaId: number): void => {
@@ -1547,6 +1614,12 @@ export default function App() {
     uploadingPhotoId !== null ||
     removingPhotoId !== null ||
     photoPreparingId !== null;
+  const activeListUrl = buildCamisasListUrl(activeFilters);
+  const filtersAreNarrowing = hasNarrowingFilter(activeFilters);
+  const filtersOrSortActive = hasActiveFilterOrSort(activeFilters);
+  const showClearFilterAction =
+    hasActiveFilterOrSort(filterDraft) || filtersOrSortActive;
+  const activeCriteriaSummary = formatActiveCriteriaSummary(activeFilters);
   const presentation = describeState(viewState);
   const resolvedResult =
     viewState.status === 'resolved' ? viewState.result : null;
@@ -1866,16 +1939,16 @@ export default function App() {
                   <h3 className="catalog-card-heading">Camisas cadastradas</h3>
                   <p className="catalog-list-count tabular-value">
                     {catalogState.status === 'loaded'
-                      ? `${catalogState.items.length} ${catalogState.items.length === 1 ? 'registro encontrado' : 'registros encontrados'}`
+                      ? `${catalogState.items.length} ${catalogState.items.length === 1 ? 'registro encontrado' : 'registros encontrados'} · Ordem: ${ORDEM_CATALOGO_LABELS[activeFilters.ordem]} (máx. ${CATALOG_MAX_RESULTS} por consulta)`
                       : catalogState.status === 'loading'
-                        ? 'Consultando /api/v1/camisas...'
+                        ? `Consultando ${activeListUrl}...`
                         : 'Consulta indisponível no momento'}
                   </p>
                 </div>
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={() => void loadCamisas({ query: activeQuery })}
+                  onClick={() => void loadCamisas({ filters: activeFilters })}
                   disabled={isCatalogLoading || isCatalogMutating}
                 >
                   {isCatalogLoading ? 'Atualizando...' : 'Atualizar lista'}
@@ -1885,8 +1958,8 @@ export default function App() {
               <form
                 className="catalog-search-form"
                 role="search"
-                aria-label="Pesquisar camisas no catálogo"
-                onSubmit={(event) => void handleSearchSubmit(event)}
+                aria-label="Pesquisar, filtrar e ordenar camisas no catálogo"
+                onSubmit={(event) => void handleFiltersSubmit(event)}
                 noValidate
               >
                 <div className="catalog-search-row">
@@ -1898,68 +1971,175 @@ export default function App() {
                       id="catalogo-busca"
                       name="q"
                       type="search"
-                      className={`form-input${searchError ? ' form-input--invalid' : ''}`}
-                      value={searchInput}
+                      className={`form-input${filterError ? ' form-input--invalid' : ''}`}
+                      value={filterDraft.query}
                       onChange={(event) => {
-                        setSearchInput(event.target.value);
-                        if (searchError) {
-                          setSearchError(null);
+                        const nextQuery = event.target.value;
+                        setFilterDraft((prev) => ({
+                          ...prev,
+                          query: nextQuery,
+                        }));
+                        if (filterError) {
+                          setFilterError(null);
                         }
                       }}
                       maxLength={SEARCH_QUERY_MAX_LENGTH}
                       disabled={isCatalogLoading || isCatalogMutating}
-                      aria-invalid={Boolean(searchError)}
+                      aria-invalid={Boolean(filterError)}
                       aria-describedby={
-                        searchError
+                        filterError
                           ? 'catalogo-busca-erro'
                           : 'catalogo-busca-ajuda'
                       }
                       placeholder="Ex.: Brasil, 2025/26 ou titular"
                     />
                   </div>
+                </div>
+
+                <div className="catalog-filters-grid">
+                  <div className="catalog-filter-field">
+                    <label
+                      htmlFor="catalogo-filtro-conservacao"
+                      className="form-label"
+                    >
+                      Conservação
+                    </label>
+                    <select
+                      id="catalogo-filtro-conservacao"
+                      name="conservacao"
+                      className="form-select"
+                      value={filterDraft.conservacao}
+                      onChange={(event) => {
+                        const value = event.target.value as Conservacao | '';
+                        setFilterDraft((prev) => ({
+                          ...prev,
+                          conservacao: value,
+                        }));
+                        if (filterError) {
+                          setFilterError(null);
+                        }
+                      }}
+                      disabled={isCatalogLoading || isCatalogMutating}
+                    >
+                      <option value="">Todas</option>
+                      {CONSERVACAO_VALUES.map((value) => (
+                        <option key={value} value={value}>
+                          {CONSERVACAO_LABELS[value]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="catalog-filter-field">
+                    <label
+                      htmlFor="catalogo-filtro-foto"
+                      className="form-label"
+                    >
+                      Fotografia
+                    </label>
+                    <select
+                      id="catalogo-filtro-foto"
+                      name="foto"
+                      className="form-select"
+                      value={filterDraft.foto}
+                      onChange={(event) => {
+                        const value = event.target.value as FotoFiltro | '';
+                        setFilterDraft((prev) => ({
+                          ...prev,
+                          foto: value,
+                        }));
+                        if (filterError) {
+                          setFilterError(null);
+                        }
+                      }}
+                      disabled={isCatalogLoading || isCatalogMutating}
+                    >
+                      <option value="">Todas</option>
+                      {FOTO_FILTRO_VALUES.map((value) => (
+                        <option key={value} value={value}>
+                          {FOTO_FILTRO_LABELS[value]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="catalog-filter-field">
+                    <label
+                      htmlFor="catalogo-filtro-ordem"
+                      className="form-label"
+                    >
+                      Ordenação
+                    </label>
+                    <select
+                      id="catalogo-filtro-ordem"
+                      name="ordem"
+                      className="form-select"
+                      value={filterDraft.ordem}
+                      onChange={(event) => {
+                        const value = event.target.value as OrdemCatalogo;
+                        setFilterDraft((prev) => ({
+                          ...prev,
+                          ordem: value,
+                        }));
+                        if (filterError) {
+                          setFilterError(null);
+                        }
+                      }}
+                      disabled={isCatalogLoading || isCatalogMutating}
+                    >
+                      {ORDEM_CATALOGO_VALUES.map((value) => (
+                        <option key={value} value={value}>
+                          {ORDEM_CATALOGO_LABELS[value]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <div className="catalog-search-actions">
                     <button
                       type="submit"
                       className="btn-primary"
                       disabled={isCatalogLoading || isCatalogMutating}
                     >
-                      {isCatalogLoading && activeQuery !== ''
-                        ? 'Pesquisando...'
-                        : 'Pesquisar'}
+                      {isCatalogLoading && filtersOrSortActive
+                        ? 'Aplicando...'
+                        : 'Aplicar filtros'}
                     </button>
-                    {(searchInput.length > 0 || activeQuery !== '') && (
+                    {showClearFilterAction && (
                       <button
                         type="button"
                         className="btn-secondary"
-                        onClick={() => void handleClearSearch()}
+                        onClick={() => void handleClearFilters()}
                         disabled={isCatalogLoading || isCatalogMutating}
                       >
-                        Limpar
+                        Limpar filtros
                       </button>
                     )}
                   </div>
                 </div>
+
                 <span id="catalogo-busca-ajuda" className="form-hint">
-                  Busca no banco de dados (até {SEARCH_QUERY_MAX_LENGTH}{' '}
-                  caracteres; acionamento ao clicar em Pesquisar ou pressionar
-                  Enter).
+                  Combine busca textual (até {SEARCH_QUERY_MAX_LENGTH}{' '}
+                  caracteres), conservação, fotografia e ordenação. Clique em
+                  Aplicar filtros para consultar o banco (limite de{' '}
+                  {CATALOG_MAX_RESULTS} registros por consulta).
                 </span>
-                {searchError && (
+                {filterError && (
                   <span
                     id="catalogo-busca-erro"
                     className="form-error"
                     role="alert"
                   >
-                    {searchError}
+                    {filterError}
                   </span>
                 )}
               </form>
 
-              {activeQuery !== '' && (
+              {filtersOrSortActive && (
                 <div className="catalog-filter-banner" role="status">
                   <span className="catalog-filter-text">
-                    Filtro ativo:{' '}
-                    <strong className="mono-inline">{activeQuery}</strong>
+                    Critérios ativos:{' '}
+                    <strong>{activeCriteriaSummary}</strong>
                     {catalogState.status === 'loaded' && (
                       <>
                         {' '}
@@ -1968,7 +2148,8 @@ export default function App() {
                           {catalogState.items.length}{' '}
                           {catalogState.items.length === 1
                             ? 'resultado'
-                            : 'resultados'}
+                            : 'resultados'}{' '}
+                          (máx. {CATALOG_MAX_RESULTS})
                         </span>
                       </>
                     )}
@@ -1976,10 +2157,10 @@ export default function App() {
                   <button
                     type="button"
                     className="btn-link-clear"
-                    onClick={() => void handleClearSearch()}
+                    onClick={() => void handleClearFilters()}
                     disabled={isCatalogLoading || isCatalogMutating}
                   >
-                    Limpar pesquisa
+                    Limpar filtros
                   </button>
                 </div>
               )}
@@ -2000,9 +2181,9 @@ export default function App() {
                     Carregando catálogo de camisas
                   </p>
                   <p className="catalog-state-text">
-                    Consultando GET {CAMISAS_ENDPOINT}
-                    {activeQuery !== '' ? `?q=${activeQuery}` : ''} na mesma
-                    origem...
+                    Consultando{' '}
+                    <span className="mono-inline">GET {activeListUrl}</span> na
+                    mesma origem...
                   </p>
                 </div>
               )}
@@ -2020,17 +2201,17 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-secondary"
-                      onClick={() => void loadCamisas({ query: activeQuery })}
+                      onClick={() => void loadCamisas({ filters: activeFilters })}
                     >
                       Tentar novamente
                     </button>
-                    {activeQuery !== '' && (
+                    {filtersOrSortActive && (
                       <button
                         type="button"
                         className="btn-secondary"
-                        onClick={() => void handleClearSearch()}
+                        onClick={() => void handleClearFilters()}
                       >
-                        Limpar pesquisa
+                        Limpar filtros
                       </button>
                     )}
                   </div>
@@ -2041,23 +2222,23 @@ export default function App() {
                 catalogState.items.length === 0 && (
                   <div className="catalog-state-box">
                     <p className="catalog-state-title">
-                      {activeQuery !== ''
-                        ? `Nenhuma camisa encontrada para “${activeQuery}”`
+                      {filtersAreNarrowing
+                        ? 'Nenhuma camisa encontrada para os filtros aplicados'
                         : 'Nenhuma camisa cadastrada ainda'}
                     </p>
                     <p className="catalog-state-text">
-                      {activeQuery !== ''
-                        ? 'Nenhum registro no PostgreSQL corresponde ao termo pesquisado. Ajuste a busca ou limpe o filtro para ver todo o catálogo.'
+                      {filtersAreNarrowing
+                        ? `Nenhum registro no PostgreSQL corresponde à combinação atual (${activeCriteriaSummary}). Ajuste os critérios, clique em Aplicar filtros ou limpe os filtros para ver todo o catálogo.`
                         : 'O banco PostgreSQL retornou uma lista vazia. Utilize o formulário ao lado para registrar a primeira camisa no catálogo real.'}
                     </p>
-                    {activeQuery !== '' && (
+                    {filtersAreNarrowing && (
                       <div className="catalog-state-actions">
                         <button
                           type="button"
                           className="btn-secondary"
-                          onClick={() => void handleClearSearch()}
+                          onClick={() => void handleClearFilters()}
                         >
-                          Limpar pesquisa
+                          Limpar filtros
                         </button>
                       </div>
                     )}

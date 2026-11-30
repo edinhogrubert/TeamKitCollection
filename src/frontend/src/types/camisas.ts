@@ -23,6 +23,41 @@ export const CONSERVACAO_LABELS: Readonly<Record<Conservacao, string>> = {
   regular: 'Regular',
 };
 
+export const FOTO_FILTRO_VALUES = ['com', 'sem'] as const;
+export type FotoFiltro = (typeof FOTO_FILTRO_VALUES)[number];
+
+export const FOTO_FILTRO_LABELS: Readonly<Record<FotoFiltro, string>> = {
+  com: 'Com foto',
+  sem: 'Sem foto',
+};
+
+export const ORDEM_CATALOGO_VALUES = [
+  'recentes',
+  'antigas',
+  'equipe_az',
+] as const;
+export type OrdemCatalogo = (typeof ORDEM_CATALOGO_VALUES)[number];
+
+export const ORDEM_CATALOGO_LABELS: Readonly<Record<OrdemCatalogo, string>> = {
+  recentes: 'Mais recentes',
+  antigas: 'Mais antigas',
+  equipe_az: 'Equipe (A–Z)',
+};
+
+export interface CatalogFilters {
+  readonly query: string;
+  readonly conservacao: Conservacao | '';
+  readonly foto: FotoFiltro | '';
+  readonly ordem: OrdemCatalogo;
+}
+
+export const DEFAULT_CATALOG_FILTERS: CatalogFilters = {
+  query: '',
+  conservacao: '',
+  foto: '',
+  ordem: 'recentes',
+};
+
 export interface CamisaCreatePayload {
   readonly equipe: string;
   readonly temporada: string;

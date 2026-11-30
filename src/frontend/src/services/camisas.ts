@@ -2,6 +2,9 @@ import {
   CAMISAS_ENDPOINT,
   CLIENT_CAMISAS_TIMEOUT_MS,
   CONSERVACAO_VALUES,
+  DEFAULT_CATALOG_FILTERS,
+  FOTO_FILTRO_VALUES,
+  ORDEM_CATALOGO_VALUES,
   SEARCH_QUERY_MAX_LENGTH,
   type CamisaCreatePayload,
   type CamisaFormDraft,
@@ -9,7 +12,10 @@ import {
   type CamisaUpdatePayload,
   type CamisaValidationErrors,
   type CamisasServiceResponse,
+  type CatalogFilters,
   type Conservacao,
+  type FotoFiltro,
+  type OrdemCatalogo,
 } from '../types/camisas';
 
 const EQUIPE_MAX_LENGTH = 120;
@@ -20,10 +26,24 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isConservacao(value: unknown): value is Conservacao {
+export function isConservacao(value: unknown): value is Conservacao {
   return (
     typeof value === 'string' &&
     (CONSERVACAO_VALUES as ReadonlyArray<string>).includes(value)
+  );
+}
+
+export function isFotoFiltro(value: unknown): value is FotoFiltro {
+  return (
+    typeof value === 'string' &&
+    (FOTO_FILTRO_VALUES as ReadonlyArray<string>).includes(value)
+  );
+}
+
+export function isOrdemCatalogo(value: unknown): value is OrdemCatalogo {
+  return (
+    typeof value === 'string' &&
+    (ORDEM_CATALOGO_VALUES as ReadonlyArray<string>).includes(value)
   );
 }
 
@@ -128,6 +148,8 @@ function formatValidationError(value: unknown): string {
         lastPart === 'temporada' ||
         lastPart === 'modelo' ||
         lastPart === 'conservacao' ||
+        lastPart === 'foto' ||
+        lastPart === 'ordem' ||
         lastPart === 'q' ||
         lastPart === 'camisa_id')
     ) {
@@ -155,6 +177,72 @@ export function validateSearchQuery(
     };
   }
   return { valid: true, query: trimmed };
+}
+
+export function validateCatalogFilters(
+  draft: CatalogFilters,
+):
+  | { readonly valid: true; readonly filters: CatalogFilters }
+  | { readonly valid: false; readonly message: string } {
+  const queryCheck = validateSearchQuery(draft.query);
+  if (!queryCheck.valid) {
+    return { valid: false, message: queryCheck.message };
+  }
+  if (draft.conservacao !== '' && !isConservacao(draft.conservacao)) {
+    return {
+      valid: false,
+      message:
+        'Filtro de conservação inválido. Selecione Todas, Nova, Excelente, Boa ou Regular.',
+    };
+  }
+  if (draft.foto !== '' && !isFotoFiltro(draft.foto)) {
+    return {
+      valid: false,
+      message:
+        'Filtro de fotografia inválido. Selecione Todas, Com foto ou Sem foto.',
+    };
+  }
+  if (!isOrdemCatalogo(draft.ordem)) {
+    return {
+      valid: false,
+      message:
+        'Ordenação inválida. Selecione Mais recentes, Mais antigas ou Equipe (A–Z).',
+    };
+  }
+  return {
+    valid: true,
+    filters: {
+      query: queryCheck.query,
+      conservacao: draft.conservacao,
+      foto: draft.foto,
+      ordem: draft.ordem,
+    },
+  };
+}
+
+export function buildCamisasListUrl(filters?: Partial<CatalogFilters>): string {
+  const merged: CatalogFilters = {
+    ...DEFAULT_CATALOG_FILTERS,
+    ...filters,
+  };
+  const params = new URLSearchParams();
+  const trimmedQuery = merged.query.trim();
+  if (trimmedQuery.length > 0) {
+    params.set('q', trimmedQuery);
+  }
+  if (merged.conservacao !== '') {
+    params.set('conservacao', merged.conservacao);
+  }
+  if (merged.foto !== '') {
+    params.set('foto', merged.foto);
+  }
+  if (merged.ordem !== 'recentes') {
+    params.set('ordem', merged.ordem);
+  }
+  const queryString = params.toString();
+  return queryString.length > 0
+    ? `${CAMISAS_ENDPOINT}?${queryString}`
+    : CAMISAS_ENDPOINT;
 }
 
 export function validateCamisaDraft(
@@ -408,24 +496,30 @@ async function requestCamisas<T>(
 }
 
 export async function listarCamisas(options?: {
+  readonly filters?: Partial<CatalogFilters>;
   readonly query?: string;
   readonly signal?: AbortSignal;
 }): Promise<CamisasServiceResponse<CamisaItem[]>> {
-  const trimmedQuery = options?.query?.trim() ?? '';
-  let targetUrl: string = CAMISAS_ENDPOINT;
+  const mergedDraft: CatalogFilters = {
+    ...DEFAULT_CATALOG_FILTERS,
+    ...(options?.filters ?? {}),
+    query:
+      options?.filters?.query !== undefined
+        ? options.filters.query
+        : (options?.query ?? DEFAULT_CATALOG_FILTERS.query),
+  };
 
-  if (trimmedQuery.length > 0) {
-    if (trimmedQuery.length > SEARCH_QUERY_MAX_LENGTH) {
-      return {
-        ok: false,
-        kind: 'validation_error',
-        httpStatus: null,
-        message: `O termo de pesquisa deve ter no máximo ${SEARCH_QUERY_MAX_LENGTH} caracteres.`,
-      };
-    }
-    const params = new URLSearchParams({ q: trimmedQuery });
-    targetUrl = `${CAMISAS_ENDPOINT}?${params.toString()}`;
+  const validation = validateCatalogFilters(mergedDraft);
+  if (!validation.valid) {
+    return {
+      ok: false,
+      kind: 'validation_error',
+      httpStatus: null,
+      message: validation.message,
+    };
   }
+
+  const targetUrl = buildCamisasListUrl(validation.filters);
 
   return requestCamisas(
     targetUrl,
