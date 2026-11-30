@@ -1,5 +1,5 @@
 """API HTTP mínima do TeamKitCollection (uso estritamente local, sem autenticação)."""
-from fastapi import FastAPI, HTTPException, Path, Query, Response
+from fastapi import FastAPI, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from src.backend.camisas import (
@@ -12,6 +12,14 @@ from src.backend.camisas import (
     listar_camisas,
 )
 from src.backend.db import check_database
+from src.backend.fotos import (
+    FotoPayloadTooLargeError,
+    FotoUnsupportedMediaError,
+    ler_e_validar_foto,
+    obter_foto,
+    remover_foto,
+    salvar_foto,
+)
 
 app = FastAPI(
     title="TeamKitCollection",
@@ -160,6 +168,79 @@ def put_camisa(
 def delete_camisa(camisa_id: int = Path(..., ge=1)):
     try:
         deleted = excluir_camisa(camisa_id)
+    except Exception:
+        return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)
+    if not deleted:
+        return JSONResponse(status_code=404, content=_NOT_FOUND_API)
+    return Response(status_code=204)
+
+
+@app.put(
+    "/v1/camisas/{camisa_id}/foto",
+    status_code=200,
+    responses={404: _NOT_FOUND_404_DOC, 503: _DB_UNAVAILABLE_503_DOC},
+)
+async def put_camisa_foto(
+    request: Request,
+    camisa_id: int = Path(..., ge=1),
+):
+    try:
+        content_type, data = await ler_e_validar_foto(request)
+    except FotoPayloadTooLargeError as exc:
+        return JSONResponse(
+            status_code=413,
+            content={"error": "PAYLOAD_TOO_LARGE", "message": str(exc)},
+        )
+    except FotoUnsupportedMediaError as exc:
+        return JSONResponse(
+            status_code=415,
+            content={"error": "UNSUPPORTED_MEDIA_TYPE", "message": str(exc)},
+        )
+
+    try:
+        saved = salvar_foto(camisa_id, content_type, data)
+    except Exception:
+        return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)
+
+    if saved is None:
+        return JSONResponse(status_code=404, content=_NOT_FOUND_API)
+    return {
+        "camisa_id": saved.camisa_id,
+        "content_type": saved.content_type,
+        "bytes": saved.bytes,
+    }
+
+
+@app.get(
+    "/v1/camisas/{camisa_id}/foto",
+    status_code=200,
+    responses={404: _NOT_FOUND_404_DOC, 503: _DB_UNAVAILABLE_503_DOC},
+)
+def get_camisa_foto(camisa_id: int = Path(..., ge=1)):
+    try:
+        foto = obter_foto(camisa_id)
+    except Exception:
+        return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)
+    if foto is None:
+        return JSONResponse(status_code=404, content=_NOT_FOUND_API)
+    return Response(
+        content=foto.conteudo,
+        media_type=foto.content_type,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.delete(
+    "/v1/camisas/{camisa_id}/foto",
+    status_code=204,
+    responses={404: _NOT_FOUND_404_DOC, 503: _DB_UNAVAILABLE_503_DOC},
+)
+def delete_camisa_foto(camisa_id: int = Path(..., ge=1)):
+    try:
+        deleted = remover_foto(camisa_id)
     except Exception:
         return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)
     if not deleted:

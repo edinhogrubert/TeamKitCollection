@@ -2,6 +2,7 @@
 from datetime import datetime
 from typing import Literal
 
+import psycopg
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.backend.db import get_connection
@@ -29,6 +30,7 @@ class CamisaItem(BaseModel):
     modelo: str
     conservacao: ConservacaoLiteral
     created_at: datetime
+    tem_foto: bool = False
 
 
 class CamisaListResponse(BaseModel):
@@ -45,6 +47,7 @@ def _row_to_camisa(row: tuple) -> CamisaItem:
         modelo=row[3],
         conservacao=row[4],
         created_at=row[5],
+        tem_foto=bool(row[6]),
     )
 
 
@@ -53,7 +56,7 @@ def criar_camisa(payload: CamisaCreate) -> CamisaItem:
     sql = """
         INSERT INTO camisas (equipe, temporada, modelo, conservacao)
         VALUES (%s, %s, %s, %s)
-        RETURNING id, equipe, temporada, modelo, conservacao, created_at
+        RETURNING id, equipe, temporada, modelo, conservacao, created_at, FALSE AS tem_foto
     """
     with get_connection() as conn:
         with conn.cursor() as cursor:
@@ -67,57 +70,148 @@ def criar_camisa(payload: CamisaCreate) -> CamisaItem:
     return _row_to_camisa(row)
 
 
+def _execute_with_optional_fotos_table(
+    conn: psycopg.Connection,
+    sql_with_fotos: str,
+    sql_without_fotos: str,
+    params: tuple,
+    *,
+    fetch_all: bool,
+):
+    """Executa consulta usando camisa_fotos e faz fallback seguro se a tabela ainda não existir."""
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(sql_with_fotos, params)
+            return cursor.fetchall() if fetch_all else cursor.fetchone()
+    except psycopg.errors.UndefinedTable:
+        conn.rollback()
+        with conn.cursor() as cursor:
+            cursor.execute(sql_without_fotos, params)
+            return cursor.fetchall() if fetch_all else cursor.fetchone()
+
+
 def listar_camisas(limit: int = 100, q: str | None = None) -> list[CamisaItem]:
-    """Lista camisas ordenadas decrescentemente por id, com filtro literal opcional."""
+    """Lista camisas ordenadas decrescentemente por id, incluindo tem_foto no SQL."""
     filtro = q.strip() if q is not None else ""
     if filtro:
         sql = """
-            SELECT id, equipe, temporada, modelo, conservacao, created_at
-            FROM camisas
-            WHERE strpos(lower(equipe), lower(%s)) > 0
-               OR strpos(lower(temporada), lower(%s)) > 0
-               OR strpos(lower(modelo), lower(%s)) > 0
-            ORDER BY id DESC
+            SELECT
+                c.id,
+                c.equipe,
+                c.temporada,
+                c.modelo,
+                c.conservacao,
+                c.created_at,
+                (f.camisa_id IS NOT NULL) AS tem_foto
+            FROM camisas c
+            LEFT JOIN camisa_fotos f ON f.camisa_id = c.id
+            WHERE strpos(lower(c.equipe), lower(%s)) > 0
+               OR strpos(lower(c.temporada), lower(%s)) > 0
+               OR strpos(lower(c.modelo), lower(%s)) > 0
+            ORDER BY c.id DESC
+            LIMIT %s
+        """
+        sql_fallback = """
+            SELECT
+                c.id,
+                c.equipe,
+                c.temporada,
+                c.modelo,
+                c.conservacao,
+                c.created_at,
+                FALSE AS tem_foto
+            FROM camisas c
+            WHERE strpos(lower(c.equipe), lower(%s)) > 0
+               OR strpos(lower(c.temporada), lower(%s)) > 0
+               OR strpos(lower(c.modelo), lower(%s)) > 0
+            ORDER BY c.id DESC
             LIMIT %s
         """
         params: tuple = (filtro, filtro, filtro, limit)
     else:
         sql = """
-            SELECT id, equipe, temporada, modelo, conservacao, created_at
-            FROM camisas
-            ORDER BY id DESC
+            SELECT
+                c.id,
+                c.equipe,
+                c.temporada,
+                c.modelo,
+                c.conservacao,
+                c.created_at,
+                (f.camisa_id IS NOT NULL) AS tem_foto
+            FROM camisas c
+            LEFT JOIN camisa_fotos f ON f.camisa_id = c.id
+            ORDER BY c.id DESC
+            LIMIT %s
+        """
+        sql_fallback = """
+            SELECT
+                c.id,
+                c.equipe,
+                c.temporada,
+                c.modelo,
+                c.conservacao,
+                c.created_at,
+                FALSE AS tem_foto
+            FROM camisas c
+            ORDER BY c.id DESC
             LIMIT %s
         """
         params = (limit,)
 
     with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute(sql, params)
-            rows = cursor.fetchall()
+        rows = _execute_with_optional_fotos_table(
+            conn,
+            sql,
+            sql_fallback,
+            params,
+            fetch_all=True,
+        )
     return [_row_to_camisa(row) for row in rows]
 
 
 def atualizar_camisa(camisa_id: int, payload: CamisaCreate) -> CamisaItem | None:
-    """Substitui os quatro campos de uma camisa existente, preservando id e created_at."""
+    """Substitui os quatro campos de uma camisa existente, preservando id, created_at e tem_foto."""
     sql = """
-        UPDATE camisas
+        UPDATE camisas c
         SET equipe = %s, temporada = %s, modelo = %s, conservacao = %s
-        WHERE id = %s
-        RETURNING id, equipe, temporada, modelo, conservacao, created_at
+        WHERE c.id = %s
+        RETURNING
+            c.id,
+            c.equipe,
+            c.temporada,
+            c.modelo,
+            c.conservacao,
+            c.created_at,
+            EXISTS (SELECT 1 FROM camisa_fotos f WHERE f.camisa_id = c.id) AS tem_foto
     """
+    sql_fallback = """
+        UPDATE camisas c
+        SET equipe = %s, temporada = %s, modelo = %s, conservacao = %s
+        WHERE c.id = %s
+        RETURNING
+            c.id,
+            c.equipe,
+            c.temporada,
+            c.modelo,
+            c.conservacao,
+            c.created_at,
+            FALSE AS tem_foto
+    """
+    params = (
+        payload.equipe,
+        payload.temporada,
+        payload.modelo,
+        payload.conservacao,
+        camisa_id,
+    )
     with get_connection() as conn:
-        with conn.cursor() as cursor:
-            cursor.execute(
-                sql,
-                (
-                    payload.equipe,
-                    payload.temporada,
-                    payload.modelo,
-                    payload.conservacao,
-                    camisa_id,
-                ),
-            )
-            row = cursor.fetchone()
+        row = _execute_with_optional_fotos_table(
+            conn,
+            sql,
+            sql_fallback,
+            params,
+            fetch_all=False,
+        )
     if row is None:
         return None
     return _row_to_camisa(row)

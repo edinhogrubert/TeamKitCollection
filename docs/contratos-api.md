@@ -35,6 +35,7 @@ Este documento é a fonte normativa do contrato HTTP/JSON; OpenAPI verifica ader
 - `conservacao`: `string` obrigatória, enum exato `nova | excelente | boa | regular`.
 - `id`: inteiro gerado pelo banco (somente leitura).
 - `created_at`: timestamp ISO-8601 com fuso gerado pelo banco (somente leitura).
+- `tem_foto`: booleano calculado no banco indicando se a camisa possui foto associada (somente leitura).
 
 ### Endpoints
 - **Upstream `POST /v1/camisas`** (navegador mesma origem: `POST /api/v1/camisas`):
@@ -53,8 +54,26 @@ Este documento é a fonte normativa do contrato HTTP/JSON; OpenAPI verifica ader
 - **Indisponibilidade de banco (`GET`/`POST`/`PUT`/`DELETE`):** `HTTP 503 application/json` com `{"error": "DB_UNAVAILABLE", "message": "Banco de dados indisponível"}`, sem senha, DSN, SQL, stack trace ou identificação do host.
 - **Rotas `/api` desconhecidas:** devem retornar `HTTP 404` JSON, nunca HTML da SPA.
 
-### Migração SQL (`src/backend/migrations/001_camisas.sql`)
-Migração aditiva e idempotente (`CREATE TABLE IF NOT EXISTS camisas ...`). Aplicar no PostgreSQL de laboratório sem destruir dados/volumes existentes, por exemplo:
+### Migração SQL (`src/backend/migrations/001_camisas.sql` e `002_camisa_fotos.sql`)
+Migrações aditivas e idempotentes (`CREATE TABLE IF NOT EXISTS ...`). Aplicar no PostgreSQL de laboratório sem destruir dados/volumes existentes, na ordem:
 ```bash
 psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f src/backend/migrations/001_camisas.sql
+psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f src/backend/migrations/002_camisa_fotos.sql
 ```
+
+---
+
+## Fotografia por camisa (`/v1/camisas/{id}/foto`) — TKC-0028 Fase A
+
+> **Aviso:** armazenamento binário (`BYTEA`) em PostgreSQL local sem autenticação; uso estritamente local no laboratório, inadequado para produção.
+
+- **Formatos aceitos:** exclusivamente `image/jpeg` e `image/png` em corpo binário raw (sem `multipart/form-data`), tamanho mínimo `> 0` e máximo **2 MiB (`2.097.152` bytes)** validado em fluxo, com conferência de assinatura binária real (proibidos SVG, HTML, GIF ou assinatura incompatível com `Content-Type`).
+- **Upstream `PUT /v1/camisas/{id}/foto`** (navegador: `PUT /api/v1/camisas/{id}/foto`):
+  - Sucesso: `HTTP 200` JSON `{"camisa_id": N, "content_type": "image/jpeg|image/png", "bytes": N}`.
+  - Erros: `422` (`id` inválido), `404` (`{"error": "NOT_FOUND"}` se camisa inexistente), `413` (`PAYLOAD_TOO_LARGE` se exceder 2 MiB), `415` (`UNSUPPORTED_MEDIA_TYPE` se formato/assinatura inválidos ou corpo vazio), `503` (`error=DB_UNAVAILABLE`).
+- **Upstream `GET /v1/camisas/{id}/foto`** (navegador: `GET /api/v1/camisas/{id}/foto`):
+  - Sucesso: `HTTP 200` com bytes da imagem, `Content-Type` (`image/jpeg` ou `image/png`), `X-Content-Type-Options: nosniff` e `Cache-Control: no-store`.
+  - Erros: `422` (`id` inválido), `404` (`{"error": "NOT_FOUND"}` se sem foto ou camisa inexistente), `503` (`error=DB_UNAVAILABLE`).
+- **Upstream `DELETE /v1/camisas/{id}/foto`** (navegador: `DELETE /api/v1/camisas/{id}/foto`):
+  - Sucesso: `HTTP 204` sem corpo, mantendo o registro da camisa.
+  - Erros: `422` (`id` inválido), `404` (`{"error": "NOT_FOUND"}` se sem foto ou camisa inexistente), `503` (`error=DB_UNAVAILABLE`).
