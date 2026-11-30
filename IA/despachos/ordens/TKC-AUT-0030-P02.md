@@ -2,7 +2,7 @@
 
 order_id: TKC-AUT-0030-P02
 task_id: TKC-0030
-status: PROPOSTA PENDENTE — nenhum encerramento autorizado ainda
+status: AUTORIZADA — HUMAN-001 #TRUE P02 MEDIADO, C02 claim em preparação, execução sem vigência normativa
 sender: AGT-001 IV — liderança técnica
 recipient: HUMAN-001 — decisão única expressa; AGT-001 IV executor documental após autorização
 authorization_provenance: PENDENTE — usar `TKC-AUT-0030-P02 @SHA #TRUE` referindo o commit desta proposta, MEDIADO
@@ -67,3 +67,8 @@ Não alterar as demais linhas históricas nem `IA/PROJETO.md`. A linha `REGISTRO
 ## Critério de conclusão da execução
 
 Quando e somente quando houver `#TRUE` referindo este SHA, verificação remota da posse e 21 decisões/linhas reconciliadas, índice com exatamente **27 CONCLUIDA, 3 CANCELADA, 1 EM_REVISAO**, nenhum bloqueio obsoleto e a única pendência 0020 identificando risco, evidência faltante, decisor e condição objetiva, AGT-001 IV poderá declarar o saneamento documental entregue. Do contrário informar número real e as falhas, nunca afirmar 31/31.
+
+## C02 — Autorização recebida / início cooperativo
+
+- HUMAN-001 encaminhou expressamente `TKC-AUT-0030-P02 @d4aeb17 #TRUE` na conversa, referência publicada `d4aeb17c95b71f55f588db7df0e1916215b51924`; origem **MEDIADO**, não autenticação independente de identidade. Autorizada apenas a matriz individual de 21 destinos, o parágrafo bloqueante do índice, tarefas e linha própria, sem execução de produto/VM/host, sem alteração normativa.
+- AGT-001 IV assume C02 de saneamento documental sob base `d4aeb17c95b71f55f588db7df0e1916215b51924`, sem posse ativa prévia observada no índice. Antes de editar outras tarefas, publicar e confirmar remotamente o claim `TKC-0030-C02` na tarefa 0030 e na linha respectiva do índice. Essa posse não confere revisão independente nem transforma qualquer entrega técnica em teste reexecutado.
