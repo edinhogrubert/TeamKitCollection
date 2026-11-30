@@ -2,9 +2,11 @@ import {
   CAMISAS_ENDPOINT,
   CLIENT_CAMISAS_TIMEOUT_MS,
   CONSERVACAO_VALUES,
+  SEARCH_QUERY_MAX_LENGTH,
   type CamisaCreatePayload,
   type CamisaFormDraft,
   type CamisaItem,
+  type CamisaUpdatePayload,
   type CamisaValidationErrors,
   type CamisasServiceResponse,
   type Conservacao,
@@ -38,6 +40,10 @@ function isJsonContentType(contentTypeHeader: string | null): boolean {
 
 function createAbortError(): DOMException {
   return new DOMException('A operação foi cancelada pelo usuário.', 'AbortError');
+}
+
+function isValidCamisaId(camisaId: number): boolean {
+  return Number.isInteger(camisaId) && camisaId >= 1;
 }
 
 function parseCamisaItem(value: unknown): CamisaItem | null {
@@ -96,6 +102,13 @@ function isDbUnavailablePayload(value: unknown): boolean {
   return value.error === 'DB_UNAVAILABLE';
 }
 
+function isNotFoundPayload(value: unknown): boolean {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  return value.error === 'NOT_FOUND';
+}
+
 function formatValidationError(value: unknown): string {
   if (!isPlainRecord(value) || !Array.isArray(value.detail)) {
     return 'Os dados enviados foram recusados pela validação do servidor (HTTP 422).';
@@ -112,7 +125,9 @@ function formatValidationError(value: unknown): string {
       (lastPart === 'equipe' ||
         lastPart === 'temporada' ||
         lastPart === 'modelo' ||
-        lastPart === 'conservacao')
+        lastPart === 'conservacao' ||
+        lastPart === 'q' ||
+        lastPart === 'camisa_id')
     ) {
       fieldNames.add(lastPart);
     }
@@ -122,7 +137,22 @@ function formatValidationError(value: unknown): string {
     return 'A API rejeitou os dados informados (HTTP 422). Confira os campos e tente novamente.';
   }
 
-  return `A API rejeitou os campos informados (HTTP 422): ${Array.from(fieldNames).join(', ')}.`;
+  return `A API rejeitou os dados informados (HTTP 422): ${Array.from(fieldNames).join(', ')}.`;
+}
+
+export function validateSearchQuery(
+  rawQuery: string,
+):
+  | { readonly valid: true; readonly query: string }
+  | { readonly valid: false; readonly message: string } {
+  const trimmed = rawQuery.trim();
+  if (trimmed.length > SEARCH_QUERY_MAX_LENGTH) {
+    return {
+      valid: false,
+      message: `O termo de pesquisa deve ter no máximo ${SEARCH_QUERY_MAX_LENGTH} caracteres.`,
+    };
+  }
+  return { valid: true, query: trimmed };
 }
 
 export function validateCamisaDraft(
@@ -197,10 +227,12 @@ async function readJsonSafely(response: Response): Promise<{
 }
 
 async function requestCamisas<T>(
+  url: string,
   init: RequestInit,
   expectedStatus: number,
   parser: (value: unknown) => T | null,
   externalSignal?: AbortSignal,
+  options?: { readonly expectEmptyBody?: boolean; readonly itemId?: number },
 ): Promise<CamisasServiceResponse<T>> {
   if (externalSignal?.aborted) {
     throw createAbortError();
@@ -221,7 +253,7 @@ async function requestCamisas<T>(
   }, CLIENT_CAMISAS_TIMEOUT_MS);
 
   try {
-    const response = await fetch(CAMISAS_ENDPOINT, {
+    const response = await fetch(url, {
       ...init,
       cache: 'no-store',
       credentials: 'same-origin',
@@ -233,7 +265,10 @@ async function requestCamisas<T>(
       throw createAbortError();
     }
 
-    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    if (
+      response.type === 'opaqueredirect' ||
+      (response.status >= 300 && response.status < 400)
+    ) {
       return {
         ok: false,
         kind: 'network_error',
@@ -244,6 +279,14 @@ async function requestCamisas<T>(
     }
 
     if (response.status === expectedStatus) {
+      if (options?.expectEmptyBody) {
+        return {
+          ok: true,
+          data: undefined as T,
+          httpStatus: response.status,
+        };
+      }
+
       const parsedJson = await readJsonSafely(response);
       if (!parsedJson.ok) {
         return {
@@ -304,12 +347,28 @@ async function requestCamisas<T>(
     }
 
     if (response.status === 404) {
+      const parsedJson = await readJsonSafely(response);
+      if (
+        options?.itemId !== undefined &&
+        parsedJson.ok &&
+        isNotFoundPayload(parsedJson.body)
+      ) {
+        return {
+          ok: false,
+          kind: 'not_found',
+          httpStatus: 404,
+          message: `Camisa #${options.itemId} não encontrada no catálogo (HTTP 404). Ela pode ter sido removida anteriormente.`,
+        };
+      }
+
       return {
         ok: false,
         kind: 'not_found',
         httpStatus: 404,
         message:
-          'Rota /api/v1/camisas não encontrada (HTTP 404). Confirme se o backend FastAPI e o proxy local estão integrados.',
+          options?.itemId !== undefined
+            ? `Rota /api/v1/camisas/${options.itemId} ou registro não encontrado (HTTP 404). Verifique se o proxy local da API FastAPI está atualizado.`
+            : 'Rota /api/v1/camisas não encontrada (HTTP 404). Confirme se o backend FastAPI e o proxy local estão integrados.',
       };
     }
 
@@ -347,9 +406,27 @@ async function requestCamisas<T>(
 }
 
 export async function listarCamisas(options?: {
+  readonly query?: string;
   readonly signal?: AbortSignal;
 }): Promise<CamisasServiceResponse<CamisaItem[]>> {
+  const trimmedQuery = options?.query?.trim() ?? '';
+  let targetUrl: string = CAMISAS_ENDPOINT;
+
+  if (trimmedQuery.length > 0) {
+    if (trimmedQuery.length > SEARCH_QUERY_MAX_LENGTH) {
+      return {
+        ok: false,
+        kind: 'validation_error',
+        httpStatus: null,
+        message: `O termo de pesquisa deve ter no máximo ${SEARCH_QUERY_MAX_LENGTH} caracteres.`,
+      };
+    }
+    const params = new URLSearchParams({ q: trimmedQuery });
+    targetUrl = `${CAMISAS_ENDPOINT}?${params.toString()}`;
+  }
+
   return requestCamisas(
+    targetUrl,
     {
       method: 'GET',
       headers: {
@@ -374,6 +451,7 @@ export async function cadastrarCamisa(
   });
 
   return requestCamisas(
+    CAMISAS_ENDPOINT,
     {
       method: 'POST',
       headers: {
@@ -385,5 +463,71 @@ export async function cadastrarCamisa(
     201,
     parseCamisaItem,
     options?.signal,
+  );
+}
+
+export async function atualizarCamisa(
+  camisaId: number,
+  payload: CamisaUpdatePayload,
+  options?: { readonly signal?: AbortSignal },
+): Promise<CamisasServiceResponse<CamisaItem>> {
+  if (!isValidCamisaId(camisaId)) {
+    return {
+      ok: false,
+      kind: 'validation_error',
+      httpStatus: null,
+      message: 'Identificador inválido para edição de camisa.',
+    };
+  }
+
+  const body = JSON.stringify({
+    equipe: payload.equipe,
+    temporada: payload.temporada,
+    modelo: payload.modelo,
+    conservacao: payload.conservacao,
+  });
+
+  return requestCamisas(
+    `${CAMISAS_ENDPOINT}/${camisaId}`,
+    {
+      method: 'PUT',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body,
+    },
+    200,
+    parseCamisaItem,
+    options?.signal,
+    { itemId: camisaId },
+  );
+}
+
+export async function excluirCamisa(
+  camisaId: number,
+  options?: { readonly signal?: AbortSignal },
+): Promise<CamisasServiceResponse<void>> {
+  if (!isValidCamisaId(camisaId)) {
+    return {
+      ok: false,
+      kind: 'validation_error',
+      httpStatus: null,
+      message: 'Identificador inválido para exclusão de camisa.',
+    };
+  }
+
+  return requestCamisas(
+    `${CAMISAS_ENDPOINT}/${camisaId}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+      },
+    },
+    204,
+    () => undefined,
+    options?.signal,
+    { expectEmptyBody: true, itemId: camisaId },
   );
 }

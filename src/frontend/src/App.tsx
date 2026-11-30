@@ -7,14 +7,18 @@ import {
 } from 'react';
 import { checkSystemHealth, isMockModeEnabled } from './services/api';
 import {
+  atualizarCamisa,
   cadastrarCamisa,
+  excluirCamisa,
   listarCamisas,
   validateCamisaDraft,
+  validateSearchQuery,
 } from './services/camisas';
 import {
   CAMISAS_ENDPOINT,
   CONSERVACAO_LABELS,
   CONSERVACAO_VALUES,
+  SEARCH_QUERY_MAX_LENGTH,
   type CamisaFormDraft,
   type CamisaItem,
   type CamisaValidationErrors,
@@ -47,7 +51,11 @@ interface StatusPresentation {
 type CatalogListState =
   | { readonly status: 'loading' }
   | { readonly status: 'loaded'; readonly items: ReadonlyArray<CamisaItem> }
-  | { readonly status: 'error'; readonly message: string; readonly httpStatus: number | null };
+  | {
+      readonly status: 'error';
+      readonly message: string;
+      readonly httpStatus: number | null;
+    };
 
 type FormFeedback =
   | { readonly type: 'success'; readonly message: string }
@@ -426,10 +434,27 @@ export default function App() {
   const [catalogState, setCatalogState] = useState<CatalogListState>({
     status: 'loading',
   });
+  const [searchInput, setSearchInput] = useState<string>('');
+  const [activeQuery, setActiveQuery] = useState<string>('');
+  const [searchError, setSearchError] = useState<string | null>(null);
+
   const [draft, setDraft] = useState<CamisaFormDraft>(INITIAL_DRAFT);
   const [fieldErrors, setFieldErrors] = useState<CamisaValidationErrors>({});
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [formFeedback, setFormFeedback] = useState<FormFeedback | null>(null);
+
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState<CamisaFormDraft>(INITIAL_DRAFT);
+  const [editErrors, setEditErrors] = useState<CamisaValidationErrors>({});
+  const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
+
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<number | null>(
+    null,
+  );
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [catalogFeedback, setCatalogFeedback] = useState<FormFeedback | null>(
+    null,
+  );
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef<number>(0);
@@ -437,7 +462,12 @@ export default function App() {
   const catalogListAbortRef = useRef<AbortController | null>(null);
   const catalogListSeqRef = useRef<number>(0);
   const catalogPostAbortRef = useRef<AbortController | null>(null);
+  const catalogEditAbortRef = useRef<AbortController | null>(null);
+  const catalogDeleteAbortRef = useRef<AbortController | null>(null);
+
   const submittingLockRef = useRef<boolean>(false);
+  const editLockRef = useRef<boolean>(false);
+  const deleteLockRef = useRef<boolean>(false);
   const isMountedRef = useRef<boolean>(true);
 
   const cancelOngoingRequest = useCallback((): void => {
@@ -456,10 +486,21 @@ export default function App() {
       catalogPostAbortRef.current.abort();
       catalogPostAbortRef.current = null;
     }
+    if (catalogEditAbortRef.current) {
+      catalogEditAbortRef.current.abort();
+      catalogEditAbortRef.current = null;
+    }
+    if (catalogDeleteAbortRef.current) {
+      catalogDeleteAbortRef.current.abort();
+      catalogDeleteAbortRef.current = null;
+    }
   }, []);
 
   const loadCamisas = useCallback(
-    async (options?: { readonly preserveErrorBanner?: boolean }): Promise<boolean> => {
+    async (options?: {
+      readonly query?: string;
+      readonly preserveErrorBanner?: boolean;
+    }): Promise<boolean> => {
       if (catalogListAbortRef.current) {
         catalogListAbortRef.current.abort();
       }
@@ -475,7 +516,10 @@ export default function App() {
       }
 
       try {
-        const result = await listarCamisas({ signal: controller.signal });
+        const result = await listarCamisas({
+          query: options?.query,
+          signal: controller.signal,
+        });
 
         if (
           !isMountedRef.current ||
@@ -519,13 +563,15 @@ export default function App() {
 
   useEffect(() => {
     isMountedRef.current = true;
-    void loadCamisas();
+    void loadCamisas({ query: '' });
 
     return () => {
       isMountedRef.current = false;
       requestSeqRef.current += 1;
       catalogListSeqRef.current += 1;
       submittingLockRef.current = false;
+      editLockRef.current = false;
+      deleteLockRef.current = false;
       cancelOngoingRequest();
       cancelCatalogRequests();
     };
@@ -625,6 +671,45 @@ export default function App() {
     [],
   );
 
+  const handleSearchSubmit = useCallback(
+    async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+      event.preventDefault();
+      if (isSavingEdit || deletingId !== null) {
+        return;
+      }
+
+      const check = validateSearchQuery(searchInput);
+      if (!check.valid) {
+        setSearchError(check.message);
+        return;
+      }
+
+      setSearchError(null);
+      setCatalogFeedback(null);
+      setEditingId(null);
+      setEditErrors({});
+      setConfirmingDeleteId(null);
+      setActiveQuery(check.query);
+      await loadCamisas({ query: check.query });
+    },
+    [deletingId, isSavingEdit, loadCamisas, searchInput],
+  );
+
+  const handleClearSearch = useCallback(async (): Promise<void> => {
+    if (isSavingEdit || deletingId !== null) {
+      return;
+    }
+
+    setSearchInput('');
+    setSearchError(null);
+    setCatalogFeedback(null);
+    setEditingId(null);
+    setEditErrors({});
+    setConfirmingDeleteId(null);
+    setActiveQuery('');
+    await loadCamisas({ query: '' });
+  }, [deletingId, isSavingEdit, loadCamisas]);
+
   const handleCreateCamisa = useCallback(
     async (event: FormEvent<HTMLFormElement>): Promise<void> => {
       event.preventDefault();
@@ -671,8 +756,18 @@ export default function App() {
 
         const saved = result.data;
         setDraft(INITIAL_DRAFT);
+        setSearchInput('');
+        setSearchError(null);
+        setActiveQuery('');
+        setEditingId(null);
+        setEditErrors({});
+        setConfirmingDeleteId(null);
+        setCatalogFeedback(null);
 
-        const refreshed = await loadCamisas({ preserveErrorBanner: true });
+        const refreshed = await loadCamisas({
+          query: '',
+          preserveErrorBanner: true,
+        });
         if (!isMountedRef.current) {
           return;
         }
@@ -709,8 +804,252 @@ export default function App() {
     [draft, loadCamisas],
   );
 
+  const handleStartEdit = useCallback(
+    (camisa: CamisaItem): void => {
+      if (isSavingEdit || deletingId !== null) {
+        return;
+      }
+      setConfirmingDeleteId(null);
+      setCatalogFeedback(null);
+      setEditingId(camisa.id);
+      setEditDraft({
+        equipe: camisa.equipe,
+        temporada: camisa.temporada,
+        modelo: camisa.modelo,
+        conservacao: camisa.conservacao,
+      });
+      setEditErrors({});
+    },
+    [deletingId, isSavingEdit],
+  );
+
+  const handleCancelEdit = useCallback((): void => {
+    if (isSavingEdit) {
+      return;
+    }
+    setEditingId(null);
+    setEditDraft(INITIAL_DRAFT);
+    setEditErrors({});
+  }, [isSavingEdit]);
+
+  const handleEditFieldChange = useCallback(
+    (field: keyof CamisaFormDraft, value: string): void => {
+      setEditDraft((prev) => ({ ...prev, [field]: value }));
+      setEditErrors((prev) => {
+        if (!prev[field]) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleSaveEdit = useCallback(
+    async (
+      event: FormEvent<HTMLFormElement>,
+      camisaId: number,
+    ): Promise<void> => {
+      event.preventDefault();
+      if (editLockRef.current || deleteLockRef.current) {
+        return;
+      }
+
+      const validation = validateCamisaDraft(editDraft);
+      if (!validation.valid) {
+        setEditErrors(validation.errors);
+        setCatalogFeedback({
+          type: 'error',
+          message: `Corrija os campos destacados da camisa #${camisaId} antes de salvar.`,
+        });
+        return;
+      }
+
+      editLockRef.current = true;
+      setIsSavingEdit(true);
+      setEditErrors({});
+      setCatalogFeedback(null);
+
+      const controller = new AbortController();
+      catalogEditAbortRef.current = controller;
+
+      try {
+        const result = await atualizarCamisa(camisaId, validation.payload, {
+          signal: controller.signal,
+        });
+
+        if (!isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+
+        catalogEditAbortRef.current = null;
+
+        if (!result.ok) {
+          setCatalogFeedback({
+            type: 'error',
+            message: result.message,
+          });
+          if (result.kind === 'not_found') {
+            setEditingId(null);
+            await loadCamisas({
+              query: activeQuery,
+              preserveErrorBanner: true,
+            });
+          }
+          return;
+        }
+
+        const updated = result.data;
+        setEditingId(null);
+        setEditDraft(INITIAL_DRAFT);
+        setEditErrors({});
+
+        const refreshed = await loadCamisas({
+          query: activeQuery,
+          preserveErrorBanner: true,
+        });
+        if (!isMountedRef.current) {
+          return;
+        }
+
+        if (refreshed) {
+          setCatalogFeedback({
+            type: 'success',
+            message: `Camisa #${updated.id} atualizada: ${updated.equipe} · ${updated.temporada} · ${updated.modelo} (${CONSERVACAO_LABELS[updated.conservacao]}).`,
+          });
+        } else {
+          setCatalogFeedback({
+            type: 'warning',
+            message: `Camisa #${updated.id} atualizada no PostgreSQL, mas não foi possível recarregar a lista imediatamente. Use "Atualizar lista".`,
+          });
+        }
+      } catch (error) {
+        if (!isMountedRef.current) {
+          return;
+        }
+        catalogEditAbortRef.current = null;
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          setCatalogFeedback({
+            type: 'error',
+            message: `Falha inesperada ao atualizar a camisa #${camisaId}.`,
+          });
+        }
+      } finally {
+        editLockRef.current = false;
+        if (isMountedRef.current) {
+          setIsSavingEdit(false);
+        }
+      }
+    },
+    [activeQuery, editDraft, loadCamisas],
+  );
+
+  const handleRequestDelete = useCallback(
+    (camisaId: number): void => {
+      if (isSavingEdit || deletingId !== null) {
+        return;
+      }
+      setEditingId(null);
+      setEditErrors({});
+      setCatalogFeedback(null);
+      setConfirmingDeleteId(camisaId);
+    },
+    [deletingId, isSavingEdit],
+  );
+
+  const handleCancelDelete = useCallback((): void => {
+    if (deletingId !== null) {
+      return;
+    }
+    setConfirmingDeleteId(null);
+  }, [deletingId]);
+
+  const handleConfirmDelete = useCallback(
+    async (camisa: CamisaItem): Promise<void> => {
+      if (deleteLockRef.current || editLockRef.current) {
+        return;
+      }
+
+      deleteLockRef.current = true;
+      setDeletingId(camisa.id);
+      setCatalogFeedback(null);
+
+      const controller = new AbortController();
+      catalogDeleteAbortRef.current = controller;
+
+      try {
+        const result = await excluirCamisa(camisa.id, {
+          signal: controller.signal,
+        });
+
+        if (!isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+
+        catalogDeleteAbortRef.current = null;
+
+        if (!result.ok) {
+          setCatalogFeedback({
+            type: 'error',
+            message: result.message,
+          });
+          if (result.kind === 'not_found') {
+            setConfirmingDeleteId(null);
+            await loadCamisas({
+              query: activeQuery,
+              preserveErrorBanner: true,
+            });
+          }
+          return;
+        }
+
+        setConfirmingDeleteId(null);
+
+        const refreshed = await loadCamisas({
+          query: activeQuery,
+          preserveErrorBanner: true,
+        });
+        if (!isMountedRef.current) {
+          return;
+        }
+
+        if (refreshed) {
+          setCatalogFeedback({
+            type: 'success',
+            message: `Camisa #${camisa.id} (${camisa.equipe} · ${camisa.temporada} · ${camisa.modelo}) excluída definitivamente do catálogo.`,
+          });
+        } else {
+          setCatalogFeedback({
+            type: 'warning',
+            message: `Camisa #${camisa.id} excluída no PostgreSQL, mas não foi possível atualizar a lista imediatamente. Use "Atualizar lista".`,
+          });
+        }
+      } catch (error) {
+        if (!isMountedRef.current) {
+          return;
+        }
+        catalogDeleteAbortRef.current = null;
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          setCatalogFeedback({
+            type: 'error',
+            message: `Falha inesperada ao excluir a camisa #${camisa.id}.`,
+          });
+        }
+      } finally {
+        deleteLockRef.current = false;
+        if (isMountedRef.current) {
+          setDeletingId(null);
+        }
+      }
+    },
+    [activeQuery, loadCamisas],
+  );
+
   const isLoading = viewState.status === 'loading';
   const isCatalogLoading = catalogState.status === 'loading';
+  const isCatalogMutating = isSavingEdit || deletingId !== null;
   const presentation = describeState(viewState);
   const resolvedResult =
     viewState.status === 'resolved' ? viewState.result : null;
@@ -776,8 +1115,8 @@ export default function App() {
                 portátil integrada à API FastAPI e ao PostgreSQL local.
               </p>
               <p className="hero-note">
-                Cadastre e consulte peças reais no catálogo abaixo ou utilize o
-                painel de verificação manual de{' '}
+                Cadastre, pesquise, edite ou remova peças no catálogo abaixo ou
+                utilize o painel de verificação manual de{' '}
                 <span className="mono-inline">{HEALTH_ENDPOINT}</span> sem
                 simular conectividade quando o backend não estiver ativo.
               </p>
@@ -825,9 +1164,10 @@ export default function App() {
               Catálogo de camisas
             </h2>
             <p className="page-subtitle">
-              Cadastre e liste camisas persistidas no PostgreSQL. Corte inicial
-              de uso estritamente local no laboratório, sem autenticação
-              (inadequado para publicação externa ou produção).
+              Cadastre, pesquise, edite e exclua camisas persistidas no
+              PostgreSQL. Corte inicial de uso estritamente local no
+              laboratório, sem autenticação (inadequado para publicação externa
+              ou produção).
             </p>
           </div>
 
@@ -1022,7 +1362,7 @@ export default function App() {
             <div
               className="catalog-list-card"
               aria-live="polite"
-              aria-busy={isCatalogLoading}
+              aria-busy={isCatalogLoading || isCatalogMutating}
             >
               <div className="catalog-list-header">
                 <div>
@@ -1038,12 +1378,124 @@ export default function App() {
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={() => void loadCamisas()}
-                  disabled={isCatalogLoading}
+                  onClick={() => void loadCamisas({ query: activeQuery })}
+                  disabled={isCatalogLoading || isCatalogMutating}
                 >
                   {isCatalogLoading ? 'Atualizando...' : 'Atualizar lista'}
                 </button>
               </div>
+
+              <form
+                className="catalog-search-form"
+                role="search"
+                aria-label="Pesquisar camisas no catálogo"
+                onSubmit={(event) => void handleSearchSubmit(event)}
+                noValidate
+              >
+                <div className="catalog-search-row">
+                  <div className="catalog-search-field">
+                    <label htmlFor="catalogo-busca" className="form-label">
+                      Pesquisar por equipe, temporada ou modelo
+                    </label>
+                    <input
+                      id="catalogo-busca"
+                      name="q"
+                      type="search"
+                      className={`form-input${searchError ? ' form-input--invalid' : ''}`}
+                      value={searchInput}
+                      onChange={(event) => {
+                        setSearchInput(event.target.value);
+                        if (searchError) {
+                          setSearchError(null);
+                        }
+                      }}
+                      maxLength={SEARCH_QUERY_MAX_LENGTH}
+                      disabled={isCatalogLoading || isCatalogMutating}
+                      aria-invalid={Boolean(searchError)}
+                      aria-describedby={
+                        searchError
+                          ? 'catalogo-busca-erro'
+                          : 'catalogo-busca-ajuda'
+                      }
+                      placeholder="Ex.: Brasil, 2025/26 ou titular"
+                    />
+                  </div>
+                  <div className="catalog-search-actions">
+                    <button
+                      type="submit"
+                      className="btn-primary"
+                      disabled={isCatalogLoading || isCatalogMutating}
+                    >
+                      {isCatalogLoading && activeQuery !== ''
+                        ? 'Pesquisando...'
+                        : 'Pesquisar'}
+                    </button>
+                    {(searchInput.length > 0 || activeQuery !== '') && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleClearSearch()}
+                        disabled={isCatalogLoading || isCatalogMutating}
+                      >
+                        Limpar
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <span id="catalogo-busca-ajuda" className="form-hint">
+                  Busca no banco de dados (até {SEARCH_QUERY_MAX_LENGTH}{' '}
+                  caracteres; acionamento ao clicar em Pesquisar ou pressionar
+                  Enter).
+                </span>
+                {searchError && (
+                  <span
+                    id="catalogo-busca-erro"
+                    className="form-error"
+                    role="alert"
+                  >
+                    {searchError}
+                  </span>
+                )}
+              </form>
+
+              {activeQuery !== '' && (
+                <div className="catalog-filter-banner" role="status">
+                  <span className="catalog-filter-text">
+                    Filtro ativo:{' '}
+                    <strong className="mono-inline">{activeQuery}</strong>
+                    {catalogState.status === 'loaded' && (
+                      <>
+                        {' '}
+                        <span aria-hidden="true">·</span>{' '}
+                        <span className="tabular-value">
+                          {catalogState.items.length}{' '}
+                          {catalogState.items.length === 1
+                            ? 'resultado'
+                            : 'resultados'}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-link-clear"
+                    onClick={() => void handleClearSearch()}
+                    disabled={isCatalogLoading || isCatalogMutating}
+                  >
+                    Limpar pesquisa
+                  </button>
+                </div>
+              )}
+
+              {catalogFeedback && (
+                <div
+                  className={`form-feedback catalog-feedback form-feedback--${catalogFeedback.type}`}
+                  role={catalogFeedback.type === 'error' ? 'alert' : 'status'}
+                  aria-live="polite"
+                >
+                  {catalogFeedback.message}
+                </div>
+              )}
 
               {catalogState.status === 'loading' && (
                 <div className="catalog-state-box">
@@ -1051,7 +1503,9 @@ export default function App() {
                     Carregando catálogo de camisas
                   </p>
                   <p className="catalog-state-text">
-                    Consultando GET {CAMISAS_ENDPOINT} na mesma origem...
+                    Consultando GET {CAMISAS_ENDPOINT}
+                    {activeQuery !== '' ? `?q=${activeQuery}` : ''} na mesma
+                    origem...
                   </p>
                 </div>
               )}
@@ -1069,10 +1523,19 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-secondary"
-                      onClick={() => void loadCamisas()}
+                      onClick={() => void loadCamisas({ query: activeQuery })}
                     >
                       Tentar novamente
                     </button>
+                    {activeQuery !== '' && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleClearSearch()}
+                      >
+                        Limpar pesquisa
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1081,52 +1544,347 @@ export default function App() {
                 catalogState.items.length === 0 && (
                   <div className="catalog-state-box">
                     <p className="catalog-state-title">
-                      Nenhuma camisa cadastrada ainda
+                      {activeQuery !== ''
+                        ? `Nenhuma camisa encontrada para “${activeQuery}”`
+                        : 'Nenhuma camisa cadastrada ainda'}
                     </p>
                     <p className="catalog-state-text">
-                      O banco PostgreSQL retornou uma lista vazia. Utilize o
-                      formulário ao lado para registrar a primeira camisa no
-                      catálogo real.
+                      {activeQuery !== ''
+                        ? 'Nenhum registro no PostgreSQL corresponde ao termo pesquisado. Ajuste a busca ou limpe o filtro para ver todo o catálogo.'
+                        : 'O banco PostgreSQL retornou uma lista vazia. Utilize o formulário ao lado para registrar a primeira camisa no catálogo real.'}
                     </p>
+                    {activeQuery !== '' && (
+                      <div className="catalog-state-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => void handleClearSearch()}
+                        >
+                          Limpar pesquisa
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
               {catalogState.status === 'loaded' &&
                 catalogState.items.length > 0 && (
                   <ul className="catalog-cards-grid">
-                    {catalogState.items.map((camisa) => (
-                      <li key={camisa.id} className="jersey-card">
-                        <div className="jersey-card-art">
-                          <JerseyCardEmblem conservacao={camisa.conservacao} />
-                        </div>
-                        <div className="jersey-card-body">
-                          <h4 className="jersey-card-title">{camisa.equipe}</h4>
-                          <p className="jersey-card-sub">
-                            <span>{camisa.modelo}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-value">
-                              {camisa.temporada}
-                            </span>
-                          </p>
-                          <dl className="jersey-card-meta">
-                            <div>
-                              <dt>Conservação</dt>
-                              <dd>{CONSERVACAO_LABELS[camisa.conservacao]}</dd>
+                    {catalogState.items.map((camisa) => {
+                      const isEditing = editingId === camisa.id;
+                      const isConfirmingDelete =
+                        confirmingDeleteId === camisa.id;
+                      const isDeletingThis = deletingId === camisa.id;
+
+                      return (
+                        <li
+                          key={camisa.id}
+                          className={`jersey-card${isEditing ? ' jersey-card--editing' : ''}`}
+                        >
+                          <div className="jersey-card-art">
+                            <JerseyCardEmblem
+                              conservacao={camisa.conservacao}
+                            />
+                          </div>
+
+                          {isEditing ? (
+                            <form
+                              className="jersey-edit-form"
+                              onSubmit={(event) =>
+                                void handleSaveEdit(event, camisa.id)
+                              }
+                              noValidate
+                            >
+                              <div className="jersey-edit-header">
+                                <span className="jersey-edit-kicker tabular-value">
+                                  Editando camisa #{camisa.id}
+                                </span>
+                              </div>
+
+                              <div className="form-field">
+                                <label
+                                  htmlFor={`edit-equipe-${camisa.id}`}
+                                  className="form-label"
+                                >
+                                  Equipe
+                                </label>
+                                <input
+                                  id={`edit-equipe-${camisa.id}`}
+                                  name="equipe"
+                                  type="text"
+                                  className={`form-input${editErrors.equipe ? ' form-input--invalid' : ''}`}
+                                  value={editDraft.equipe}
+                                  onChange={(event) =>
+                                    handleEditFieldChange(
+                                      'equipe',
+                                      event.target.value,
+                                    )
+                                  }
+                                  maxLength={120}
+                                  required
+                                  disabled={isSavingEdit}
+                                  aria-invalid={Boolean(editErrors.equipe)}
+                                  aria-describedby={
+                                    editErrors.equipe
+                                      ? `edit-equipe-erro-${camisa.id}`
+                                      : undefined
+                                  }
+                                />
+                                {editErrors.equipe && (
+                                  <span
+                                    id={`edit-equipe-erro-${camisa.id}`}
+                                    className="form-error"
+                                    role="alert"
+                                  >
+                                    {editErrors.equipe}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="form-field">
+                                <label
+                                  htmlFor={`edit-temporada-${camisa.id}`}
+                                  className="form-label"
+                                >
+                                  Temporada
+                                </label>
+                                <input
+                                  id={`edit-temporada-${camisa.id}`}
+                                  name="temporada"
+                                  type="text"
+                                  className={`form-input${editErrors.temporada ? ' form-input--invalid' : ''}`}
+                                  value={editDraft.temporada}
+                                  onChange={(event) =>
+                                    handleEditFieldChange(
+                                      'temporada',
+                                      event.target.value,
+                                    )
+                                  }
+                                  maxLength={24}
+                                  required
+                                  disabled={isSavingEdit}
+                                  aria-invalid={Boolean(editErrors.temporada)}
+                                  aria-describedby={
+                                    editErrors.temporada
+                                      ? `edit-temporada-erro-${camisa.id}`
+                                      : undefined
+                                  }
+                                />
+                                {editErrors.temporada && (
+                                  <span
+                                    id={`edit-temporada-erro-${camisa.id}`}
+                                    className="form-error"
+                                    role="alert"
+                                  >
+                                    {editErrors.temporada}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="form-field">
+                                <label
+                                  htmlFor={`edit-modelo-${camisa.id}`}
+                                  className="form-label"
+                                >
+                                  Modelo
+                                </label>
+                                <input
+                                  id={`edit-modelo-${camisa.id}`}
+                                  name="modelo"
+                                  type="text"
+                                  className={`form-input${editErrors.modelo ? ' form-input--invalid' : ''}`}
+                                  value={editDraft.modelo}
+                                  onChange={(event) =>
+                                    handleEditFieldChange(
+                                      'modelo',
+                                      event.target.value,
+                                    )
+                                  }
+                                  maxLength={80}
+                                  required
+                                  disabled={isSavingEdit}
+                                  aria-invalid={Boolean(editErrors.modelo)}
+                                  aria-describedby={
+                                    editErrors.modelo
+                                      ? `edit-modelo-erro-${camisa.id}`
+                                      : undefined
+                                  }
+                                />
+                                {editErrors.modelo && (
+                                  <span
+                                    id={`edit-modelo-erro-${camisa.id}`}
+                                    className="form-error"
+                                    role="alert"
+                                  >
+                                    {editErrors.modelo}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="form-field">
+                                <label
+                                  htmlFor={`edit-conservacao-${camisa.id}`}
+                                  className="form-label"
+                                >
+                                  Conservação
+                                </label>
+                                <select
+                                  id={`edit-conservacao-${camisa.id}`}
+                                  name="conservacao"
+                                  className={`form-select${editErrors.conservacao ? ' form-input--invalid' : ''}`}
+                                  value={editDraft.conservacao}
+                                  onChange={(event) =>
+                                    handleEditFieldChange(
+                                      'conservacao',
+                                      event.target.value,
+                                    )
+                                  }
+                                  required
+                                  disabled={isSavingEdit}
+                                  aria-invalid={Boolean(editErrors.conservacao)}
+                                  aria-describedby={
+                                    editErrors.conservacao
+                                      ? `edit-conservacao-erro-${camisa.id}`
+                                      : undefined
+                                  }
+                                >
+                                  <option value="">
+                                    Selecione a conservação
+                                  </option>
+                                  {CONSERVACAO_VALUES.map((option) => (
+                                    <option key={option} value={option}>
+                                      {CONSERVACAO_LABELS[option]}
+                                    </option>
+                                  ))}
+                                </select>
+                                {editErrors.conservacao && (
+                                  <span
+                                    id={`edit-conservacao-erro-${camisa.id}`}
+                                    className="form-error"
+                                    role="alert"
+                                  >
+                                    {editErrors.conservacao}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="jersey-card-actions">
+                                <button
+                                  type="submit"
+                                  className="btn-primary"
+                                  disabled={isSavingEdit}
+                                >
+                                  {isSavingEdit
+                                    ? 'Salvando...'
+                                    : 'Salvar alterações'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={handleCancelEdit}
+                                  disabled={isSavingEdit}
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className="jersey-card-body">
+                              <h4 className="jersey-card-title">
+                                {camisa.equipe}
+                              </h4>
+                              <p className="jersey-card-sub">
+                                <span>{camisa.modelo}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="tabular-value">
+                                  {camisa.temporada}
+                                </span>
+                              </p>
+                              <dl className="jersey-card-meta">
+                                <div>
+                                  <dt>Conservação</dt>
+                                  <dd>
+                                    {CONSERVACAO_LABELS[camisa.conservacao]}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Registro</dt>
+                                  <dd className="tabular-value">
+                                    #{camisa.id}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Cadastrada em</dt>
+                                  <dd className="tabular-value">
+                                    {formatTimestamp(camisa.created_at)}
+                                  </dd>
+                                </div>
+                              </dl>
+
+                              {isConfirmingDelete ? (
+                                <div
+                                  className="jersey-delete-confirm"
+                                  role="region"
+                                  aria-label={`Confirmar exclusão da camisa #${camisa.id}`}
+                                >
+                                  <p className="jersey-delete-prompt">
+                                    Excluir definitivamente{' '}
+                                    <strong className="tabular-value">
+                                      #{camisa.id}
+                                    </strong>{' '}
+                                    — {camisa.equipe} ({camisa.temporada} ·{' '}
+                                    {camisa.modelo})?
+                                  </p>
+                                  <div className="jersey-card-actions">
+                                    <button
+                                      type="button"
+                                      className="btn-danger"
+                                      onClick={() =>
+                                        void handleConfirmDelete(camisa)
+                                      }
+                                      disabled={isDeletingThis}
+                                    >
+                                      {isDeletingThis
+                                        ? 'Excluindo...'
+                                        : 'Confirmar exclusão'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-secondary"
+                                      onClick={handleCancelDelete}
+                                      disabled={isDeletingThis}
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="jersey-card-actions">
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    onClick={() => handleStartEdit(camisa)}
+                                    disabled={isCatalogMutating}
+                                  >
+                                    Editar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary btn-secondary--danger"
+                                    onClick={() =>
+                                      handleRequestDelete(camisa.id)
+                                    }
+                                    disabled={isCatalogMutating}
+                                  >
+                                    Excluir
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                            <div>
-                              <dt>Registro</dt>
-                              <dd className="tabular-value">#{camisa.id}</dd>
-                            </div>
-                            <div>
-                              <dt>Cadastrada em</dt>
-                              <dd className="tabular-value">
-                                {formatTimestamp(camisa.created_at)}
-                              </dd>
-                            </div>
-                          </dl>
-                        </div>
-                      </li>
-                    ))}
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
             </div>
@@ -1143,10 +1901,10 @@ export default function App() {
           </h2>
           <div className="overview-grid">
             <div className="overview-item">
-              <h3 className="overview-title">01. Catálogo persistido</h3>
+              <h3 className="overview-title">01. Catálogo gerenciável</h3>
               <p className="overview-text">
-                Cadastro e listagem real de camisas por equipe, temporada,
-                modelo e conservação com gravação no PostgreSQL via API.
+                Cadastro, pesquisa literal, edição dos quatro campos e exclusão
+                com confirmação explícita persistidos no PostgreSQL via API.
               </p>
             </div>
             <div className="overview-item">

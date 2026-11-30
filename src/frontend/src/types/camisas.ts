@@ -2,6 +2,8 @@ export const CAMISAS_ENDPOINT = '/api/v1/camisas' as const;
 
 export const CLIENT_CAMISAS_TIMEOUT_MS = 8000;
 
+export const SEARCH_QUERY_MAX_LENGTH = 80;
+
 export const CONSERVACAO_VALUES = [
   'nova',
   'excelente',
@@ -24,6 +26,8 @@ export interface CamisaCreatePayload {
   readonly modelo: string;
   readonly conservacao: Conservacao;
 }
+
+export type CamisaUpdatePayload = CamisaCreatePayload;
 
 export interface CamisaFormDraft {
   readonly equipe: string;
