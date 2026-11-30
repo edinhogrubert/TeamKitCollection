@@ -6,6 +6,9 @@ from src.backend.camisas import (
     CamisaCreate,
     CamisaItem,
     CamisaListResponse,
+    ConservacaoLiteral,
+    FotoFiltroLiteral,
+    OrdemLiteral,
     atualizar_camisa,
     criar_camisa,
     excluir_camisa,
@@ -122,7 +125,12 @@ def post_camisa(payload: CamisaCreate):
     response_model=CamisaListResponse,
     responses={503: _DB_UNAVAILABLE_503_DOC},
 )
-def get_camisas(q: str | None = Query(default=None)):
+def get_camisas(
+    q: str | None = Query(default=None),
+    conservacao: ConservacaoLiteral | None = Query(default=None),
+    foto: FotoFiltroLiteral | None = Query(default=None),
+    ordem: OrdemLiteral = Query(default="recentes"),
+):
     filtro = q.strip() if q is not None else None
     if filtro is not None and len(filtro) > 80:
         raise HTTPException(
@@ -136,7 +144,15 @@ def get_camisas(q: str | None = Query(default=None)):
             ],
         )
     try:
-        return CamisaListResponse(items=listar_camisas(limit=100, q=filtro or None))
+        return CamisaListResponse(
+            items=listar_camisas(
+                limit=100,
+                q=filtro or None,
+                conservacao=conservacao,
+                foto=foto,
+                ordem=ordem,
+            )
+        )
     except Exception:
         return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)
 

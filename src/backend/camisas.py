@@ -8,6 +8,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.backend.db import get_connection
 
 ConservacaoLiteral = Literal["nova", "excelente", "boa", "regular"]
+FotoFiltroLiteral = Literal["com", "sem"]
+OrdemLiteral = Literal["recentes", "antigas", "equipe_az"]
+
+_ORDER_BY_CLAUSES: dict[OrdemLiteral, str] = {
+    "recentes": "c.id DESC",
+    "antigas": "c.id ASC",
+    "equipe_az": "lower(c.equipe) ASC, c.id DESC",
+}
 
 
 class CamisaCreate(BaseModel):
@@ -90,82 +98,88 @@ def _execute_with_optional_fotos_table(
             return cursor.fetchall() if fetch_all else cursor.fetchone()
 
 
-def listar_camisas(limit: int = 100, q: str | None = None) -> list[CamisaItem]:
-    """Lista camisas ordenadas decrescentemente por id, incluindo tem_foto no SQL."""
+def listar_camisas(
+    limit: int = 100,
+    q: str | None = None,
+    conservacao: ConservacaoLiteral | None = None,
+    foto: FotoFiltroLiteral | None = None,
+    ordem: OrdemLiteral = "recentes",
+) -> list[CamisaItem]:
+    """Lista camisas aplicando filtros combinados (AND) e ordenação antes do LIMIT."""
+    order_clause = _ORDER_BY_CLAUSES.get(ordem)
+    if order_clause is None:
+        raise ValueError("Ordenação inválida")
+
+    base_conditions: list[str] = []
+    params: list[object] = []
+
     filtro = q.strip() if q is not None else ""
     if filtro:
-        sql = """
-            SELECT
-                c.id,
-                c.equipe,
-                c.temporada,
-                c.modelo,
-                c.conservacao,
-                c.created_at,
-                (f.camisa_id IS NOT NULL) AS tem_foto
-            FROM camisas c
-            LEFT JOIN camisa_fotos f ON f.camisa_id = c.id
-            WHERE strpos(lower(c.equipe), lower(%s)) > 0
-               OR strpos(lower(c.temporada), lower(%s)) > 0
-               OR strpos(lower(c.modelo), lower(%s)) > 0
-            ORDER BY c.id DESC
-            LIMIT %s
-        """
-        sql_fallback = """
-            SELECT
-                c.id,
-                c.equipe,
-                c.temporada,
-                c.modelo,
-                c.conservacao,
-                c.created_at,
-                FALSE AS tem_foto
-            FROM camisas c
-            WHERE strpos(lower(c.equipe), lower(%s)) > 0
-               OR strpos(lower(c.temporada), lower(%s)) > 0
-               OR strpos(lower(c.modelo), lower(%s)) > 0
-            ORDER BY c.id DESC
-            LIMIT %s
-        """
-        params: tuple = (filtro, filtro, filtro, limit)
-    else:
-        sql = """
-            SELECT
-                c.id,
-                c.equipe,
-                c.temporada,
-                c.modelo,
-                c.conservacao,
-                c.created_at,
-                (f.camisa_id IS NOT NULL) AS tem_foto
-            FROM camisas c
-            LEFT JOIN camisa_fotos f ON f.camisa_id = c.id
-            ORDER BY c.id DESC
-            LIMIT %s
-        """
-        sql_fallback = """
-            SELECT
-                c.id,
-                c.equipe,
-                c.temporada,
-                c.modelo,
-                c.conservacao,
-                c.created_at,
-                FALSE AS tem_foto
-            FROM camisas c
-            ORDER BY c.id DESC
-            LIMIT %s
-        """
-        params = (limit,)
+        base_conditions.append(
+            "(strpos(lower(c.equipe), lower(%s)) > 0 "
+            "OR strpos(lower(c.temporada), lower(%s)) > 0 "
+            "OR strpos(lower(c.modelo), lower(%s)) > 0)"
+        )
+        params.extend((filtro, filtro, filtro))
+
+    if conservacao is not None:
+        base_conditions.append("c.conservacao = %s")
+        params.append(conservacao)
+
+    fotos_conditions = list(base_conditions)
+    if foto == "com":
+        fotos_conditions.append("f.camisa_id IS NOT NULL")
+    elif foto == "sem":
+        fotos_conditions.append("f.camisa_id IS NULL")
+
+    where_fotos = f"WHERE {' AND '.join(fotos_conditions)}" if fotos_conditions else ""
+    where_base = f"WHERE {' AND '.join(base_conditions)}" if base_conditions else ""
+
+    sql = f"""
+        SELECT
+            c.id,
+            c.equipe,
+            c.temporada,
+            c.modelo,
+            c.conservacao,
+            c.created_at,
+            (f.camisa_id IS NOT NULL) AS tem_foto
+        FROM camisas c
+        LEFT JOIN camisa_fotos f ON f.camisa_id = c.id
+        {where_fotos}
+        ORDER BY {order_clause}
+        LIMIT %s
+    """
+    sql_fallback = f"""
+        SELECT
+            c.id,
+            c.equipe,
+            c.temporada,
+            c.modelo,
+            c.conservacao,
+            c.created_at,
+            FALSE AS tem_foto
+        FROM camisas c
+        {where_base}
+        ORDER BY {order_clause}
+        LIMIT %s
+    """
+    query_params = (*params, limit)
 
     with get_connection() as conn:
-        rows = _execute_with_optional_fotos_table(
-            conn,
-            sql,
-            sql_fallback,
-            params,
-            fetch_all=True,
-        )
+        if foto is not None:
+            # Filtro de foto exige tabela camisa_fotos (002); nunca silenciar tabela ausente.
+            with conn.cursor() as cursor:
+                cursor.execute(sql, query_params)
+                rows = cursor.fetchall()
+        else:
+            rows = _execute_with_optional_fotos_table(
+                conn,
+                sql,
+                sql_fallback,
+                query_params,
+                fetch_all=True,
+            )
     return [_row_to_camisa(row) for row in rows]
 
 
