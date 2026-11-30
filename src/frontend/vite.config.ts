@@ -10,7 +10,10 @@ export default defineConfig({
         server.middlewares.use((request, response, next) => {
           const pathname = request.url?.split('?', 1)[0] ?? '';
           if (pathname === '/api' || pathname.startsWith('/api/')) {
-            if (pathname === '/api/health' || pathname === '/api/v1/camisas') {
+            const isCamisasRoute =
+              pathname === '/api/v1/camisas' ||
+              /^\/api\/v1\/camisas\/[1-9][0-9]*$/.test(pathname);
+            if (pathname === '/api/health' || isCamisasRoute) {
               next();
               return;
             }
