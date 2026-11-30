@@ -3,10 +3,10 @@
 order_id: TKC-AUT-0031-P04
 task_id: TKC-0031
 request_type: PROPOSTA DE AUTORIZACAO NORMATIVA — FLUXO SEPARADO
-status: PENDENTE — PROPOSTA PUBLICADA; não autoriza execução nem concede vigência
+status: AUTORIZADA — P04 #TRUE MEDIADO; C03 reivindicação em curso, sem vigência
 recipient: HUMAN-001 (decisão); AGT-001 IV (redação após autorização); AGT-002 (revisão independente)
 sender: AGT-001 IV — liderança técnica
-authorization_state: PENDENTE — exigir `TKC-AUT-0031-P04 @SHA #TRUE` inequívoco, MEDIADO
+authorization_state: TRUE MEDIADO — P04 @e88a12d, somente execução da candidata; ratificação de vigência pendente
 repository: edinhogrubert/TeamKitCollection
 branch: main
 base_da_proposta: 8db59515d5df5520a2cf1f43d4b32a6c7e542eca
@@ -70,3 +70,8 @@ Inserir somente a seção a seguir, imediatamente antes de `## 8. Autoria, regis
 - Desenvolvimento TKC-0029, dados, foto, volumes e ambientes não são tocados.
 
 Critérios de aceitação da candidata: apenas 4 linhas de cabeçalho alteradas, uma nova seção 7.4, P01 byte a byte preservada, duas versões inequívocas e não vigentes até ratificação, fluxo separado/parecer independente, nenhum efeito em produto/infra, custo R$0.
+
+## C03 — Recebimento de autorização e início controlado
+
+- HUMAN-001 encaminhou ao AGT-001 IV `TKC-AUT-0031-P04 @e88a12d #TRUE` (MEDIADO), referência resolvida: `e88a12d65961c5848e1a0a76b4071b71ca3774fa`. Autoriza **exclusivamente** redação candidata desta P04 nos caminhos previstos; não concede vigência, não altera segurança, operação, outros documentos ou dados.
+- AGT-001 IV iniciou reivindicação cooperativa `TKC-0031-C03` para quatro linhas de cabeçalho e nova seção 7.4; base de conferência: `b9e7853b1e09ee638c87fdbf529f592ea94e0ce0`; HEAD antes da reivindicação `b9e7853b1e09ee638c87fdbf529f592ea94e0ce0`. Confirmar esta ordem, tarefa e índice remotamente antes de alterar normas. Uso de fluxo separado P04; R-0031-02 histórico permanece ressalva aceita como exceção documental neste caso, sem precedente ou homologação retroativa.
