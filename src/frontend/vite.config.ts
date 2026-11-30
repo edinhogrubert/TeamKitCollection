@@ -10,7 +10,7 @@ export default defineConfig({
         server.middlewares.use((request, response, next) => {
           const pathname = request.url?.split('?', 1)[0] ?? '';
           if (pathname === '/api' || pathname.startsWith('/api/')) {
-            if (pathname === '/api/health') {
+            if (pathname === '/api/health' || pathname === '/api/v1/camisas') {
               next();
               return;
             }
@@ -37,6 +37,10 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api/health': {
+        target: 'http://127.0.0.1:8003',
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
+      '/api/v1/camisas': {
         target: 'http://127.0.0.1:8003',
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
