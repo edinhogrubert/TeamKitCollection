@@ -1,5 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { checkSystemHealth, isMockModeEnabled } from './services/api';
+import {
+  cadastrarCamisa,
+  listarCamisas,
+  validateCamisaDraft,
+} from './services/camisas';
+import {
+  CAMISAS_ENDPOINT,
+  CONSERVACAO_LABELS,
+  CONSERVACAO_VALUES,
+  type CamisaFormDraft,
+  type CamisaItem,
+  type CamisaValidationErrors,
+  type Conservacao,
+} from './types/camisas';
 import {
   CLIENT_HEALTH_TIMEOUT_MS,
   HEALTH_ENDPOINT,
@@ -23,6 +43,23 @@ interface StatusPresentation {
   readonly httpLabel: string;
   readonly contractLabel: string;
 }
+
+type CatalogListState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'loaded'; readonly items: ReadonlyArray<CamisaItem> }
+  | { readonly status: 'error'; readonly message: string; readonly httpStatus: number | null };
+
+type FormFeedback =
+  | { readonly type: 'success'; readonly message: string }
+  | { readonly type: 'warning'; readonly message: string }
+  | { readonly type: 'error'; readonly message: string };
+
+const INITIAL_DRAFT: CamisaFormDraft = {
+  equipe: '',
+  temporada: '',
+  modelo: '',
+  conservacao: '',
+};
 
 const MOCK_SCENARIO_OPTIONS: ReadonlyArray<{
   readonly id: MockScenarioId;
@@ -330,6 +367,54 @@ function KitArchiveIllustration() {
   );
 }
 
+function JerseyCardEmblem({
+  conservacao,
+}: {
+  readonly conservacao: Conservacao;
+}) {
+  const accentStroke =
+    conservacao === 'nova'
+      ? 'var(--status-ok)'
+      : conservacao === 'excelente'
+        ? 'var(--accent)'
+        : conservacao === 'boa'
+          ? 'var(--jersey-stroke)'
+          : 'var(--status-warn)';
+
+  return (
+    <svg
+      className="jersey-card-svg"
+      viewBox="0 0 120 96"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <path
+        d="M44 14 L26 22 L12 41 L25 50 L33 39 L33 84 L87 84 L87 39 L95 50 L108 41 L94 22 L76 14 C72 20 66 23 60 23 C54 23 48 20 44 14 Z"
+        fill="var(--jersey-fill)"
+        stroke={accentStroke}
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M52 24 V82 M60 24 V82 M68 24 V82"
+        stroke="var(--jersey-stripe)"
+        strokeWidth="2"
+      />
+      <rect
+        x="67"
+        y="34"
+        width="10"
+        height="12"
+        rx="2"
+        fill="var(--bg-surface)"
+        stroke={accentStroke}
+        strokeWidth="1.5"
+      />
+    </svg>
+  );
+}
+
 export default function App() {
   const mockEnabled = isMockModeEnabled();
 
@@ -338,8 +423,21 @@ export default function App() {
     useState<MockScenarioId>('ok');
   const [manualAttempts, setManualAttempts] = useState<number>(0);
 
+  const [catalogState, setCatalogState] = useState<CatalogListState>({
+    status: 'loading',
+  });
+  const [draft, setDraft] = useState<CamisaFormDraft>(INITIAL_DRAFT);
+  const [fieldErrors, setFieldErrors] = useState<CamisaValidationErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [formFeedback, setFormFeedback] = useState<FormFeedback | null>(null);
+
   const activeAbortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef<number>(0);
+
+  const catalogListAbortRef = useRef<AbortController | null>(null);
+  const catalogListSeqRef = useRef<number>(0);
+  const catalogPostAbortRef = useRef<AbortController | null>(null);
+  const submittingLockRef = useRef<boolean>(false);
   const isMountedRef = useRef<boolean>(true);
 
   const cancelOngoingRequest = useCallback((): void => {
@@ -349,14 +447,89 @@ export default function App() {
     }
   }, []);
 
+  const cancelCatalogRequests = useCallback((): void => {
+    if (catalogListAbortRef.current) {
+      catalogListAbortRef.current.abort();
+      catalogListAbortRef.current = null;
+    }
+    if (catalogPostAbortRef.current) {
+      catalogPostAbortRef.current.abort();
+      catalogPostAbortRef.current = null;
+    }
+  }, []);
+
+  const loadCamisas = useCallback(
+    async (options?: { readonly preserveErrorBanner?: boolean }): Promise<boolean> => {
+      if (catalogListAbortRef.current) {
+        catalogListAbortRef.current.abort();
+      }
+
+      const seq = catalogListSeqRef.current + 1;
+      catalogListSeqRef.current = seq;
+
+      const controller = new AbortController();
+      catalogListAbortRef.current = controller;
+
+      if (!options?.preserveErrorBanner) {
+        setCatalogState({ status: 'loading' });
+      }
+
+      try {
+        const result = await listarCamisas({ signal: controller.signal });
+
+        if (
+          !isMountedRef.current ||
+          catalogListSeqRef.current !== seq ||
+          controller.signal.aborted
+        ) {
+          return false;
+        }
+
+        catalogListAbortRef.current = null;
+
+        if (result.ok) {
+          setCatalogState({ status: 'loaded', items: result.data });
+          return true;
+        }
+
+        setCatalogState({
+          status: 'error',
+          message: result.message,
+          httpStatus: result.httpStatus,
+        });
+        return false;
+      } catch (error) {
+        if (!isMountedRef.current || catalogListSeqRef.current !== seq) {
+          return false;
+        }
+        catalogListAbortRef.current = null;
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          return false;
+        }
+        setCatalogState({
+          status: 'error',
+          message: 'Falha inesperada ao consultar a lista de camisas.',
+          httpStatus: null,
+        });
+        return false;
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     isMountedRef.current = true;
+    void loadCamisas();
+
     return () => {
       isMountedRef.current = false;
       requestSeqRef.current += 1;
+      catalogListSeqRef.current += 1;
+      submittingLockRef.current = false;
       cancelOngoingRequest();
+      cancelCatalogRequests();
     };
-  }, [cancelOngoingRequest]);
+  }, [cancelCatalogRequests, cancelOngoingRequest, loadCamisas]);
 
   const handleCheckHealth = useCallback(async (): Promise<void> => {
     cancelOngoingRequest();
@@ -436,7 +609,108 @@ export default function App() {
     }
   }, [cancelOngoingRequest]);
 
+  const handleFieldChange = useCallback(
+    (field: keyof CamisaFormDraft, value: string): void => {
+      setDraft((prev) => ({ ...prev, [field]: value }));
+      setFieldErrors((prev) => {
+        if (!prev[field]) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+      setFormFeedback(null);
+    },
+    [],
+  );
+
+  const handleCreateCamisa = useCallback(
+    async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+      event.preventDefault();
+      if (submittingLockRef.current) {
+        return;
+      }
+
+      const validation = validateCamisaDraft(draft);
+      if (!validation.valid) {
+        setFieldErrors(validation.errors);
+        setFormFeedback({
+          type: 'error',
+          message: 'Corrija os campos destacados antes de salvar.',
+        });
+        return;
+      }
+
+      submittingLockRef.current = true;
+      setIsSubmitting(true);
+      setFieldErrors({});
+      setFormFeedback(null);
+
+      const controller = new AbortController();
+      catalogPostAbortRef.current = controller;
+
+      try {
+        const result = await cadastrarCamisa(validation.payload, {
+          signal: controller.signal,
+        });
+
+        if (!isMountedRef.current || controller.signal.aborted) {
+          return;
+        }
+
+        catalogPostAbortRef.current = null;
+
+        if (!result.ok) {
+          setFormFeedback({
+            type: 'error',
+            message: result.message,
+          });
+          return;
+        }
+
+        const saved = result.data;
+        setDraft(INITIAL_DRAFT);
+
+        const refreshed = await loadCamisas({ preserveErrorBanner: true });
+        if (!isMountedRef.current) {
+          return;
+        }
+
+        if (refreshed) {
+          setFormFeedback({
+            type: 'success',
+            message: `Camisa #${saved.id} cadastrada no PostgreSQL: ${saved.equipe} · ${saved.temporada} · ${saved.modelo} (${CONSERVACAO_LABELS[saved.conservacao]}).`,
+          });
+        } else {
+          setFormFeedback({
+            type: 'warning',
+            message: `Camisa #${saved.id} cadastrada (${saved.equipe}), mas não foi possível atualizar a lista imediatamente. Use "Atualizar lista".`,
+          });
+        }
+      } catch (error) {
+        if (!isMountedRef.current) {
+          return;
+        }
+        catalogPostAbortRef.current = null;
+        if (!(error instanceof DOMException && error.name === 'AbortError')) {
+          setFormFeedback({
+            type: 'error',
+            message: 'Falha inesperada ao enviar cadastro para /api/v1/camisas.',
+          });
+        }
+      } finally {
+        submittingLockRef.current = false;
+        if (isMountedRef.current) {
+          setIsSubmitting(false);
+        }
+      }
+    },
+    [draft, loadCamisas],
+  );
+
   const isLoading = viewState.status === 'loading';
+  const isCatalogLoading = catalogState.status === 'loading';
   const presentation = describeState(viewState);
   const resolvedResult =
     viewState.status === 'resolved' ? viewState.result : null;
@@ -456,6 +730,9 @@ export default function App() {
           <nav className="top-nav" aria-label="Navegação principal">
             <a className="top-nav-link" href="#boas-vindas">
               Boas-vindas
+            </a>
+            <a className="top-nav-link" href="#catalogo-camisas">
+              Catálogo
             </a>
             <a className="top-nav-link" href="#visao-geral">
               Visão geral
@@ -490,22 +767,25 @@ export default function App() {
                 <span aria-hidden="true">·</span>
                 <span>Aplicação web local</span>
                 <span aria-hidden="true">·</span>
-                <span>Entrada inicial</span>
+                <span>Catálogo inicial</span>
               </p>
               <h1 className="hero-title">Bem-vindo ao TeamKitCollection</h1>
               <p className="hero-description">
                 Organize sua coleção de camisas esportivas por clube ou seleção,
                 temporada, modelo e estado de conservação em uma interface web
-                portátil, preparada para integração com API FastAPI e PostgreSQL.
+                portátil integrada à API FastAPI e ao PostgreSQL local.
               </p>
               <p className="hero-note">
-                Esta entrega inicial disponibiliza a página de entrada do
-                sistema e o acesso direto ao painel de verificação manual de{' '}
-                <span className="mono-inline">{HEALTH_ENDPOINT}</span>, sem
-                simular conexão real quando o backend ainda não estiver ativo.
+                Cadastre e consulte peças reais no catálogo abaixo ou utilize o
+                painel de verificação manual de{' '}
+                <span className="mono-inline">{HEALTH_ENDPOINT}</span> sem
+                simular conectividade quando o backend não estiver ativo.
               </p>
               <div className="hero-actions">
-                <a className="btn-primary" href="#painel-estado">
+                <a className="btn-primary" href="#catalogo-camisas">
+                  Ir para o catálogo
+                </a>
+                <a className="btn-secondary" href="#painel-estado">
                   Ver estado do sistema
                 </a>
                 <a className="btn-secondary" href="#detalhes-contrato">
@@ -529,26 +809,351 @@ export default function App() {
         </section>
 
         <section
+          id="catalogo-camisas"
+          className="catalog-section"
+          aria-labelledby="titulo-catalogo-camisas"
+        >
+          <div className="panel-intro">
+            <p className="intro-meta">
+              <span>Catálogo real</span>
+              <span aria-hidden="true">·</span>
+              <span>Mesma origem</span>
+              <span aria-hidden="true">·</span>
+              <span className="mono-inline">{CAMISAS_ENDPOINT}</span>
+            </p>
+            <h2 id="titulo-catalogo-camisas" className="section-heading-lg">
+              Catálogo de camisas
+            </h2>
+            <p className="page-subtitle">
+              Cadastre e liste camisas persistidas no PostgreSQL. Corte inicial
+              de uso estritamente local no laboratório, sem autenticação
+              (inadequado para publicação externa ou produção).
+            </p>
+          </div>
+
+          <div className="catalog-layout">
+            <div className="catalog-form-card">
+              <h3 className="catalog-card-heading">Cadastrar camisa</h3>
+              <p className="catalog-card-note">
+                Preencha os quatro campos obrigatórios. Após salvar, o sistema
+                consulta a API para exibir a lista atualizada.
+              </p>
+
+              <form
+                className="catalog-form"
+                onSubmit={(event) => void handleCreateCamisa(event)}
+                noValidate
+              >
+                <div className="form-field">
+                  <label htmlFor="camisa-equipe" className="form-label">
+                    Equipe (clube ou seleção)
+                  </label>
+                  <input
+                    id="camisa-equipe"
+                    name="equipe"
+                    type="text"
+                    className={`form-input${fieldErrors.equipe ? ' form-input--invalid' : ''}`}
+                    value={draft.equipe}
+                    onChange={(event) =>
+                      handleFieldChange('equipe', event.target.value)
+                    }
+                    maxLength={120}
+                    required
+                    disabled={isSubmitting}
+                    aria-invalid={Boolean(fieldErrors.equipe)}
+                    aria-describedby={
+                      fieldErrors.equipe
+                        ? 'camisa-equipe-erro'
+                        : 'camisa-equipe-ajuda'
+                    }
+                    placeholder="Ex.: Seleção Brasileira ou Grêmio"
+                  />
+                  <span id="camisa-equipe-ajuda" className="form-hint">
+                    Obrigatório · 1 a 120 caracteres
+                  </span>
+                  {fieldErrors.equipe && (
+                    <span
+                      id="camisa-equipe-erro"
+                      className="form-error"
+                      role="alert"
+                    >
+                      {fieldErrors.equipe}
+                    </span>
+                  )}
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="camisa-temporada" className="form-label">
+                    Temporada
+                  </label>
+                  <input
+                    id="camisa-temporada"
+                    name="temporada"
+                    type="text"
+                    className={`form-input${fieldErrors.temporada ? ' form-input--invalid' : ''}`}
+                    value={draft.temporada}
+                    onChange={(event) =>
+                      handleFieldChange('temporada', event.target.value)
+                    }
+                    maxLength={24}
+                    required
+                    disabled={isSubmitting}
+                    aria-invalid={Boolean(fieldErrors.temporada)}
+                    aria-describedby={
+                      fieldErrors.temporada
+                        ? 'camisa-temporada-erro'
+                        : 'camisa-temporada-ajuda'
+                    }
+                    placeholder="Ex.: 2025 ou 2025/26"
+                  />
+                  <span id="camisa-temporada-ajuda" className="form-hint">
+                    Obrigatório · 1 a 24 caracteres
+                  </span>
+                  {fieldErrors.temporada && (
+                    <span
+                      id="camisa-temporada-erro"
+                      className="form-error"
+                      role="alert"
+                    >
+                      {fieldErrors.temporada}
+                    </span>
+                  )}
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="camisa-modelo" className="form-label">
+                    Modelo
+                  </label>
+                  <input
+                    id="camisa-modelo"
+                    name="modelo"
+                    type="text"
+                    className={`form-input${fieldErrors.modelo ? ' form-input--invalid' : ''}`}
+                    value={draft.modelo}
+                    onChange={(event) =>
+                      handleFieldChange('modelo', event.target.value)
+                    }
+                    maxLength={80}
+                    required
+                    disabled={isSubmitting}
+                    aria-invalid={Boolean(fieldErrors.modelo)}
+                    aria-describedby={
+                      fieldErrors.modelo
+                        ? 'camisa-modelo-erro'
+                        : 'camisa-modelo-ajuda'
+                    }
+                    placeholder="Ex.: titular, reserva ou especial"
+                  />
+                  <span id="camisa-modelo-ajuda" className="form-hint">
+                    Obrigatório · 1 a 80 caracteres
+                  </span>
+                  {fieldErrors.modelo && (
+                    <span
+                      id="camisa-modelo-erro"
+                      className="form-error"
+                      role="alert"
+                    >
+                      {fieldErrors.modelo}
+                    </span>
+                  )}
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="camisa-conservacao" className="form-label">
+                    Estado de conservação
+                  </label>
+                  <select
+                    id="camisa-conservacao"
+                    name="conservacao"
+                    className={`form-select${fieldErrors.conservacao ? ' form-input--invalid' : ''}`}
+                    value={draft.conservacao}
+                    onChange={(event) =>
+                      handleFieldChange('conservacao', event.target.value)
+                    }
+                    required
+                    disabled={isSubmitting}
+                    aria-invalid={Boolean(fieldErrors.conservacao)}
+                    aria-describedby={
+                      fieldErrors.conservacao
+                        ? 'camisa-conservacao-erro'
+                        : undefined
+                    }
+                  >
+                    <option value="">Selecione a conservação</option>
+                    {CONSERVACAO_VALUES.map((option) => (
+                      <option key={option} value={option}>
+                        {CONSERVACAO_LABELS[option]}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldErrors.conservacao && (
+                    <span
+                      id="camisa-conservacao-erro"
+                      className="form-error"
+                      role="alert"
+                    >
+                      {fieldErrors.conservacao}
+                    </span>
+                  )}
+                </div>
+
+                {formFeedback && (
+                  <div
+                    className={`form-feedback form-feedback--${formFeedback.type}`}
+                    role={formFeedback.type === 'error' ? 'alert' : 'status'}
+                    aria-live="polite"
+                  >
+                    {formFeedback.message}
+                  </div>
+                )}
+
+                <div className="form-actions">
+                  <button
+                    type="submit"
+                    className="btn-primary"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? 'Salvando...' : 'Salvar'}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div
+              className="catalog-list-card"
+              aria-live="polite"
+              aria-busy={isCatalogLoading}
+            >
+              <div className="catalog-list-header">
+                <div>
+                  <h3 className="catalog-card-heading">Camisas cadastradas</h3>
+                  <p className="catalog-list-count tabular-value">
+                    {catalogState.status === 'loaded'
+                      ? `${catalogState.items.length} ${catalogState.items.length === 1 ? 'registro encontrado' : 'registros encontrados'}`
+                      : catalogState.status === 'loading'
+                        ? 'Consultando /api/v1/camisas...'
+                        : 'Consulta indisponível no momento'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => void loadCamisas()}
+                  disabled={isCatalogLoading}
+                >
+                  {isCatalogLoading ? 'Atualizando...' : 'Atualizar lista'}
+                </button>
+              </div>
+
+              {catalogState.status === 'loading' && (
+                <div className="catalog-state-box">
+                  <p className="catalog-state-title">
+                    Carregando catálogo de camisas
+                  </p>
+                  <p className="catalog-state-text">
+                    Consultando GET {CAMISAS_ENDPOINT} na mesma origem...
+                  </p>
+                </div>
+              )}
+
+              {catalogState.status === 'error' && (
+                <div className="catalog-state-box catalog-state-box--error">
+                  <p className="catalog-state-title">
+                    Não foi possível carregar o catálogo
+                    {catalogState.httpStatus !== null
+                      ? ` (HTTP ${catalogState.httpStatus})`
+                      : ''}
+                  </p>
+                  <p className="catalog-state-text">{catalogState.message}</p>
+                  <div className="catalog-state-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void loadCamisas()}
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {catalogState.status === 'loaded' &&
+                catalogState.items.length === 0 && (
+                  <div className="catalog-state-box">
+                    <p className="catalog-state-title">
+                      Nenhuma camisa cadastrada ainda
+                    </p>
+                    <p className="catalog-state-text">
+                      O banco PostgreSQL retornou uma lista vazia. Utilize o
+                      formulário ao lado para registrar a primeira camisa no
+                      catálogo real.
+                    </p>
+                  </div>
+                )}
+
+              {catalogState.status === 'loaded' &&
+                catalogState.items.length > 0 && (
+                  <ul className="catalog-cards-grid">
+                    {catalogState.items.map((camisa) => (
+                      <li key={camisa.id} className="jersey-card">
+                        <div className="jersey-card-art">
+                          <JerseyCardEmblem conservacao={camisa.conservacao} />
+                        </div>
+                        <div className="jersey-card-body">
+                          <h4 className="jersey-card-title">{camisa.equipe}</h4>
+                          <p className="jersey-card-sub">
+                            <span>{camisa.modelo}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-value">
+                              {camisa.temporada}
+                            </span>
+                          </p>
+                          <dl className="jersey-card-meta">
+                            <div>
+                              <dt>Conservação</dt>
+                              <dd>{CONSERVACAO_LABELS[camisa.conservacao]}</dd>
+                            </div>
+                            <div>
+                              <dt>Registro</dt>
+                              <dd className="tabular-value">#{camisa.id}</dd>
+                            </div>
+                            <div>
+                              <dt>Cadastrada em</dt>
+                              <dd className="tabular-value">
+                                {formatTimestamp(camisa.created_at)}
+                              </dd>
+                            </div>
+                          </dl>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </div>
+          </div>
+        </section>
+
+        <section
           id="visao-geral"
           className="overview-section"
           aria-labelledby="titulo-visao-geral"
         >
           <h2 id="titulo-visao-geral" className="section-heading">
-            Estrutura desta primeira versão
+            Estrutura desta versão
           </h2>
           <div className="overview-grid">
             <div className="overview-item">
-              <h3 className="overview-title">01. Catálogo em evolução</h3>
+              <h3 className="overview-title">01. Catálogo persistido</h3>
               <p className="overview-text">
-                Base visual para o gerenciamento de acervos de camisas por time,
-                ano, fornecedor e detalhes de preservação das peças.
+                Cadastro e listagem real de camisas por equipe, temporada,
+                modelo e conservação com gravação no PostgreSQL via API.
               </p>
             </div>
             <div className="overview-item">
               <h3 className="overview-title">02. Execução local portátil</h3>
               <p className="overview-text">
                 Interface React e TypeScript estática servida localmente em
-                loopback, preservando o conteúdo ao atualizar a página.
+                loopback, preservando estado e dados após recarregar a página.
               </p>
             </div>
             <div className="overview-item">
