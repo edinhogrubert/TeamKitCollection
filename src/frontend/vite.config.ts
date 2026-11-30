@@ -13,7 +13,9 @@ export default defineConfig({
             const isCamisasRoute =
               pathname === '/api/v1/camisas' ||
               /^\/api\/v1\/camisas\/[1-9][0-9]*$/.test(pathname);
-            if (pathname === '/api/health' || isCamisasRoute) {
+            const isFotoRoute =
+              /^\/api\/v1\/camisas\/[1-9][0-9]*\/foto$/.test(pathname);
+            if (pathname === '/api/health' || isCamisasRoute || isFotoRoute) {
               next();
               return;
             }
