@@ -1,0 +1,152 @@
+name: ${COMPOSE_PROJECT_NAME:?Defina COMPOSE_PROJECT_NAME no arquivo de ambiente protegido}
+
+services:
+  postgres:
+    image: postgres:16.16-bookworm@sha256:d755a91aff87574a57060f86ecc0d55f83ccb51ceec6ec6f904c1210d018d998
+    restart: unless-stopped
+    env_file:
+      - ${TKC_RELEASE_ENV_FILE:?Defina TKC_RELEASE_ENV_FILE com caminho absoluto}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      org.teamkitcollection.environment: release
+      org.teamkitcollection.data-owner: teamkitcollection-release
+
+  migrate:
+    image: postgres:16.16-bookworm@sha256:d755a91aff87574a57060f86ecc0d55f83ccb51ceec6ec6f904c1210d018d998
+    profiles: ["tools"]
+    env_file:
+      - ${TKC_RELEASE_ENV_FILE:?Defina TKC_RELEASE_ENV_FILE com caminho absoluto}
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - data
+    volumes:
+      - ../../src/backend/migrations:/opt/tkc/migrations:ro
+      - ../../scripts/release/migrate.sh:/opt/tkc/migrate.sh:ro
+    entrypoint: ["/bin/bash", "/opt/tkc/migrate.sh", "--inside-container"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777
+    user: "999:999"
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.backend
+    image: teamkitcollection/backend:${TKC_RELEASE_IMAGE_TAG:?Defina TKC_RELEASE_IMAGE_TAG}
+    restart: unless-stopped
+    env_file:
+      - ${TKC_RELEASE_ENV_FILE:?Defina TKC_RELEASE_ENV_FILE com caminho absoluto}
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8000"
+    networks:
+      - edge
+      - data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os,psycopg,urllib.request,json;
+          c=psycopg.connect(host=os.environ['POSTGRES_HOST'],port=os.environ['POSTGRES_PORT'],dbname=os.environ['POSTGRES_DB'],user=os.environ['POSTGRES_USER'],password=os.environ['POSTGRES_PASSWORD'],connect_timeout=3);
+          r=c.execute("SELECT to_regclass('public.camisas') IS NOT NULL, to_regclass('public.camisa_fotos') IS NOT NULL").fetchone();
+          c.close();
+          assert r == (True, True);
+          d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3));
+          assert d == {'status':'ok','database':'up'}
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    labels:
+      org.teamkitcollection.environment: release
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.frontend
+      args:
+        TKC_SOURCE_COMMIT: ${TKC_SOURCE_COMMIT:?Defina TKC_SOURCE_COMMIT}
+    image: teamkitcollection/gateway:${TKC_RELEASE_IMAGE_TAG:?Defina TKC_RELEASE_IMAGE_TAG}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TKC_GATEWAY_PORT:-4173}:8080"
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    user: "101:101"
+    cap_drop: ["ALL"]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    labels:
+      org.teamkitcollection.environment: release
+
+networks:
+  edge:
+    internal: true
+    labels:
+      org.teamkitcollection.environment: release
+  data:
+    internal: true
+    labels:
+      org.teamkitcollection.environment: release
+
+volumes:
+  pg_data:
+    labels:
+      org.teamkitcollection.environment: release
+      org.teamkitcollection.data: postgresql

@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "product": "TeamKitCollection",
+  "release_version": "1.0.0-rc.1",
+  "application_source_commit": "5ec813ea33952ef6a1c0262738779eaef5ce345f",
+  "implementation_order_commit": "b60751d48446162959e6d4d3a048e55ba1df56ec",
+  "generated_at_utc": "2026-12-01T01:20:00Z",
+  "supported_target": {
+    "distribution": "Ubuntu",
+    "version": "24.04",
+    "architecture": "amd64",
+    "minimum_cpu_cores": 2,
+    "minimum_memory_bytes": 3758096384,
+    "minimum_free_disk_bytes": 10737418240
+  },
+  "images": {
+    "backend_builder": "python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+    "frontend_builder": "node:22.12.0-bookworm-slim@sha256:cc993f948cbd77c7cdfa0a9cc5b05e9ec9554c6ecf8cf98b90a2012156a4b998",
+    "gateway": "nginx:1.28.0-alpine@sha256:09ab424a8c788f8d0fe3a64429f6d19dfa526885c8609b748d0943a75dcb9f8c",
+    "database": "postgres:16.16-bookworm@sha256:d755a91aff87574a57060f86ecc0d55f83ccb51ceec6ec6f904c1210d018d998"
+  },
+  "source_integrity": {
+    "algorithm": "sha256",
+    "manifest_self_excluded": true,
+    "files": {
+      "install.sh": "78cf6c5aa1cf3b695cb4c6ff801e6d2a4ce350c90921434dd030109bcefe6f5d",
+      "infra/docker/docker-compose.release.yml": "006472ed4190a54aa842fa4139c3da8d399460b3f63172e861dddfb8bf229570",
+      "infra/docker/Dockerfile.frontend": "f53fae90a69c8f12aa20479d5d19880ebae69660c20b0fb00b27a70300de1d50",
+      "infra/docker/Dockerfile.backend": "954f91ffb3950ff819c5e8458eca86f15129009b27353cd30b5be0b7252088da",
+      "infra/docker/gateway.conf": "b407149ace1e5265c51eff773639116a0567ce7250badf6de530314b7208cb04",
+      "infra/docker/.env.release.example": "da90e0e6113bda59ecc448bf8aba8cca1cecc1ca2f81e37c4b7c079ec4c110e2",
+      "scripts/release/backup.sh": "2013b0a18b1acba08bf601421034f3abc63a7cba09811c38a666bb86d43e2673",
+      "scripts/release/migrate.sh": "482af129d7446ddd6b1fee06ab6f9ec4e3878b1bfafb1b659566547626918546",
+      "scripts/release/restore.sh": "9dc03f1f07b17f2a9d5cdd85203eeacc971494611dedf4dc4ebfe825ad475a7b",
+      "scripts/release/verify.sh": "2e784ec68e036bd1592a7d4bb620811c3a7e78c74d93aa7fe962caf34705ff75",
+      "src/backend/__init__.py": "b2b14cca5116609f94f2f86c460afdcc8fde7e3089be61e6bd233d79cb6dd1ef",
+      "src/backend/camisas.py": "49de40d629f50d9defb768fa768c35670c7fe4cd99084d329d0d50c4ced8a1c6",
+      "src/backend/config.py": "ea1456c67559d300ab7d4e02b3c561b087365724a6e6628f4f2e22d6a21bc489",
+      "src/backend/db.py": "215510a931d9537e4991444169d318509a27c81cb690e3113a69fbbe00e4d694",
+      "src/backend/fotos.py": "70c836d3bc795d12521c11e370da2673f4232296a281c5aae71b186060bc43cf",
+      "src/backend/main.py": "cd071f057c036d4f16a6626180c7946f213ad6b74a74d85c0d343a5056931dba",
+      "src/backend/requirements.txt": "eb503ef673b30ae7dc81b8ca289424ed37d592c262c625fb55404d03bb2de103",
+      "src/backend/migrations/001_camisas.sql": "013fd10bb1898ddee9fd5f0ca5da93ccbe22a349b39830bce7cbd00c97833f23",
+      "src/backend/migrations/002_camisa_fotos.sql": "ec0f4e76e1dd02cc1d36b92125ea9bf14dfe3b3e2769f792c9e038a59aeb66ed",
+      "src/frontend/package.json": "6981e69b3c7bc78495c7af4f8900d836b32200ca781d54c3ff35e6062e3ff5aa",
+      "src/frontend/package-lock.json": "8d7f839d0b1951b38906c3c7d6eab0e79301e37c5a31c813dd4fba9a93d87d39",
+      "src/frontend/index.html": "fd391ec4efb22a55c5be1b236bd7b757a755ec717b66a08089767893459499d9",
+      "src/frontend/tsconfig.json": "c2c54ed4cdde4dcd0534671c196a2232daf1eb3d0e1ffbcfaff281113b9c03da",
+      "src/frontend/vite.config.ts": "773e669bac2ee75645c5975bfa94c12b137205a3107f30cf411442e98f63266a",
+      "src/frontend/src/App.tsx": "391f734a14d01227d911ec5cb0ef14f4322b3da3ffbe8e2e9eef33b175393883",
+      "src/frontend/src/index.css": "92e7161c56258bb9d47e4ab4de889bca76664d141e3ce9ff44dc15d799803777",
+      "src/frontend/src/main.tsx": "245a1c68e92cb72147386c9c7bc7139a909f42fc3051c54bddb6d780059c5a97",
+      "src/frontend/src/components/Paginacao.css": "c9c616ebed990c7e1dedff1271a8894df9dc0288db24b9cd71ff00e973c11a38",
+      "src/frontend/src/components/Paginacao.tsx": "8185ca7d219788b8eec2edc834b7a420f7ac9ff0e09d3ede59f658df61fff568",
+      "src/frontend/src/services/api.ts": "8bfc3bd4a83458bce17f162614f4712eda9a3d4a821143e8630924eded484e8a",
+      "src/frontend/src/services/camisas.ts": "56ab2400ee684b08c5e8fec3075e48a43df9049660f550aaabfc2298ba423d22",
+      "src/frontend/src/services/fotos.ts": "1332dc3c5b8e1ae818a0777c4090e291baf0dcf7e5f91a90399265e98a07b204",
+      "src/frontend/src/services/httpClient.ts": "21e1cc97a665ab412ca5cbb085b862728ba2ccee788b15b9f2af48cb402b7af4",
+      "src/frontend/src/services/mockClient.ts": "1251cf13c422074246dea5d1ffc62b67be2d7bedddd42ded984d43744469ea31",
+      "src/frontend/src/types/camisas.ts": "98a76068f8aea1286bc8ddc0f5fe2d7ccab3c9afa442c8a380a7f03c160e0164",
+      "src/frontend/src/types/health.ts": "75cdf0ab4c7de63e3b68920fb7dc58a5f263f7296784c4b07e010627f7c3e1f3",
+      "README.md": "d075f0213672d8f714dba3dc74913828c8baf66115ec101c68feac11ddb3ff94",
+      "docs/infraestrutura.md": "ef0253e0f82c1a709fa330590e02f4c7316160ef264b0997b3963806b46578e4",
+      "docs/operacao.md": "29ddd57fcf0380781fbd08bca8cd1b9d90939f62d0a1be0c02b31cc859a8276a",
+      "docs/testes.md": "3468cfe90bdeac945dc8fe41d9639ca972c44b2cdd1a97799158c3c853dfbe80"
+    }
+  },
+  "supply_chain": {
+    "network_installers_require_external_sha256": true,
+    "image_tags_are_digest_pinned": true,
+    "docker_official_images": ["python", "node", "nginx", "postgres"],
+    "license_review": "PENDING_P07"
+  },
+  "review": {
+    "implementation_phase": "P06-IMP",
+    "independent_review": "PENDING_P07",
+    "human_vm_validation": "PENDING_P08"
+  }
+}
