@@ -4,11 +4,14 @@ import {
   CONSERVACAO_VALUES,
   DEFAULT_CATALOG_FILTERS,
   FOTO_FILTRO_VALUES,
+  MAX_PAGE_LIMIT,
+  MIN_PAGE_LIMIT,
   ORDEM_CATALOGO_VALUES,
   SEARCH_QUERY_MAX_LENGTH,
   type CamisaCreatePayload,
   type CamisaFormDraft,
   type CamisaItem,
+  type CamisaListPage,
   type CamisaUpdatePayload,
   type CamisaValidationErrors,
   type CamisasServiceResponse,
@@ -101,8 +104,26 @@ function parseCamisaItem(value: unknown): CamisaItem | null {
   };
 }
 
-function parseCamisaListResponse(value: unknown): CamisaItem[] | null {
+export function parseCamisaListResponse(
+  value: unknown,
+): CamisaListPage | null {
   if (!isPlainRecord(value) || !Array.isArray(value.items)) {
+    return null;
+  }
+
+  const { total, limit, offset } = value;
+  if (
+    typeof total !== 'number' ||
+    !Number.isInteger(total) ||
+    total < 0 ||
+    typeof limit !== 'number' ||
+    !Number.isInteger(limit) ||
+    limit < MIN_PAGE_LIMIT ||
+    limit > MAX_PAGE_LIMIT ||
+    typeof offset !== 'number' ||
+    !Number.isInteger(offset) ||
+    offset < 0
+  ) {
     return null;
   }
 
@@ -114,7 +135,63 @@ function parseCamisaListResponse(value: unknown): CamisaItem[] | null {
     }
     parsed.push(item);
   }
-  return parsed;
+
+  if (parsed.length > limit || parsed.length > total) {
+    return null;
+  }
+  if (parsed.length > 0 && offset + parsed.length > total) {
+    return null;
+  }
+
+  return {
+    items: parsed,
+    total,
+    limit,
+    offset,
+  };
+}
+
+export function getPaginationMetrics(
+  total: number,
+  limit: number,
+  offset: number,
+  itemCount: number,
+): {
+  readonly totalPages: number;
+  readonly currentPage: number;
+  readonly rangeStart: number;
+  readonly rangeEnd: number;
+  readonly hasPrev: boolean;
+  readonly hasNext: boolean;
+} {
+  const safeLimit = Math.max(1, limit);
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+  const currentPage = Math.min(
+    totalPages,
+    Math.floor(Math.max(0, offset) / safeLimit) + 1,
+  );
+  const rangeStart = total === 0 || itemCount === 0 ? 0 : offset + 1;
+  const rangeEnd = total === 0 || itemCount === 0 ? 0 : offset + itemCount;
+
+  return {
+    totalPages,
+    currentPage,
+    rangeStart,
+    rangeEnd,
+    hasPrev: offset > 0,
+    hasNext: offset + safeLimit < total,
+  };
+}
+
+export function computeRetreatedOffset(
+  total: number,
+  limit: number,
+): number {
+  if (total <= 0) {
+    return 0;
+  }
+  const safeLimit = Math.max(1, limit);
+  return Math.max(0, Math.floor((total - 1) / safeLimit) * safeLimit);
 }
 
 function isDbUnavailablePayload(value: unknown): boolean {
@@ -131,7 +208,7 @@ function isNotFoundPayload(value: unknown): boolean {
   return value.error === 'NOT_FOUND';
 }
 
-function formatValidationError(value: unknown): string {
+export function formatValidationError(value: unknown): string {
   if (!isPlainRecord(value) || !Array.isArray(value.detail)) {
     return 'Os dados enviados foram recusados pela validação do servidor (HTTP 422).';
   }
@@ -151,6 +228,8 @@ function formatValidationError(value: unknown): string {
         lastPart === 'foto' ||
         lastPart === 'ordem' ||
         lastPart === 'q' ||
+        lastPart === 'limit' ||
+        lastPart === 'offset' ||
         lastPart === 'camisa_id')
     ) {
       fieldNames.add(lastPart);
@@ -209,6 +288,28 @@ export function validateCatalogFilters(
         'Ordenação inválida. Selecione Mais recentes, Mais antigas ou Equipe (A–Z).',
     };
   }
+  if (
+    typeof draft.limit !== 'number' ||
+    !Number.isInteger(draft.limit) ||
+    draft.limit < MIN_PAGE_LIMIT ||
+    draft.limit > MAX_PAGE_LIMIT
+  ) {
+    return {
+      valid: false,
+      message: `Tamanho de página inválido. Informe um inteiro entre ${MIN_PAGE_LIMIT} e ${MAX_PAGE_LIMIT}.`,
+    };
+  }
+  if (
+    typeof draft.offset !== 'number' ||
+    !Number.isInteger(draft.offset) ||
+    draft.offset < 0
+  ) {
+    return {
+      valid: false,
+      message:
+        'Deslocamento de página (offset) inválido. Deve ser um inteiro maior ou igual a 0.',
+    };
+  }
   return {
     valid: true,
     filters: {
@@ -216,6 +317,8 @@ export function validateCatalogFilters(
       conservacao: draft.conservacao,
       foto: draft.foto,
       ordem: draft.ordem,
+      limit: draft.limit,
+      offset: draft.offset,
     },
   };
 }
@@ -238,6 +341,10 @@ export function buildCamisasListUrl(filters?: Partial<CatalogFilters>): string {
   }
   if (merged.ordem !== 'recentes') {
     params.set('ordem', merged.ordem);
+  }
+  params.set('limit', String(merged.limit));
+  if (merged.offset > 0) {
+    params.set('offset', String(merged.offset));
   }
   const queryString = params.toString();
   return queryString.length > 0
@@ -499,7 +606,7 @@ export async function listarCamisas(options?: {
   readonly filters?: Partial<CatalogFilters>;
   readonly query?: string;
   readonly signal?: AbortSignal;
-}): Promise<CamisasServiceResponse<CamisaItem[]>> {
+}): Promise<CamisasServiceResponse<CamisaListPage>> {
   const mergedDraft: CatalogFilters = {
     ...DEFAULT_CATALOG_FILTERS,
     ...(options?.filters ?? {}),
@@ -521,7 +628,7 @@ export async function listarCamisas(options?: {
 
   const targetUrl = buildCamisasListUrl(validation.filters);
 
-  return requestCamisas(
+  const response = await requestCamisas(
     targetUrl,
     {
       method: 'GET',
@@ -533,6 +640,22 @@ export async function listarCamisas(options?: {
     parseCamisaListResponse,
     options?.signal,
   );
+
+  if (
+    response.ok &&
+    (response.data.limit !== validation.filters.limit ||
+      response.data.offset !== validation.filters.offset)
+  ) {
+    return {
+      ok: false,
+      kind: 'invalid_payload',
+      httpStatus: response.httpStatus,
+      message:
+        'A API retornou parâmetros de paginação (limit/offset) divergentes dos solicitados.',
+    };
+  }
+
+  return response;
 }
 
 export async function cadastrarCamisa(

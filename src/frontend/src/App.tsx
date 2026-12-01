@@ -6,12 +6,15 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from 'react';
+import Paginacao from './components/Paginacao';
 import { checkSystemHealth, isMockModeEnabled } from './services/api';
 import {
   atualizarCamisa,
   buildCamisasListUrl,
   cadastrarCamisa,
+  computeRetreatedOffset,
   excluirCamisa,
+  getPaginationMetrics,
   listarCamisas,
   validateCamisaDraft,
   validateCatalogFilters,
@@ -68,7 +71,13 @@ interface StatusPresentation {
 
 type CatalogListState =
   | { readonly status: 'loading' }
-  | { readonly status: 'loaded'; readonly items: ReadonlyArray<CamisaItem> }
+  | {
+      readonly status: 'loaded';
+      readonly items: ReadonlyArray<CamisaItem>;
+      readonly total: number;
+      readonly limit: number;
+      readonly offset: number;
+    }
   | {
       readonly status: 'error';
       readonly message: string;
@@ -86,8 +95,6 @@ const INITIAL_DRAFT: CamisaFormDraft = {
   modelo: '',
   conservacao: '',
 };
-
-const CATALOG_MAX_RESULTS = 100;
 
 function hasNarrowingFilter(filters: CatalogFilters): boolean {
   return (
@@ -603,64 +610,113 @@ export default function App() {
     async (options?: {
       readonly filters?: CatalogFilters;
       readonly preserveErrorBanner?: boolean;
+      readonly allowPageRetreat?: boolean;
     }): Promise<boolean> => {
-      if (catalogListAbortRef.current) {
-        catalogListAbortRef.current.abort();
-      }
+      const executeLoad = async (
+        targetFilters: CatalogFilters,
+        preserveErrorBanner: boolean,
+        allowPageRetreat: boolean,
+      ): Promise<boolean> => {
+        if (catalogListAbortRef.current) {
+          catalogListAbortRef.current.abort();
+        }
 
-      const seq = catalogListSeqRef.current + 1;
-      catalogListSeqRef.current = seq;
+        const seq = catalogListSeqRef.current + 1;
+        catalogListSeqRef.current = seq;
 
-      const controller = new AbortController();
-      catalogListAbortRef.current = controller;
+        const controller = new AbortController();
+        catalogListAbortRef.current = controller;
 
-      if (!options?.preserveErrorBanner) {
-        setCatalogState({ status: 'loading' });
-      }
+        if (!preserveErrorBanner) {
+          setCatalogState({ status: 'loading' });
+        }
 
-      try {
-        const result = await listarCamisas({
-          filters: options?.filters,
-          signal: controller.signal,
-        });
+        try {
+          const result = await listarCamisas({
+            filters: targetFilters,
+            signal: controller.signal,
+          });
 
-        if (
-          !isMountedRef.current ||
-          catalogListSeqRef.current !== seq ||
-          controller.signal.aborted
-        ) {
+          if (
+            !isMountedRef.current ||
+            catalogListSeqRef.current !== seq ||
+            controller.signal.aborted
+          ) {
+            return false;
+          }
+
+          catalogListAbortRef.current = null;
+
+          if (result.ok) {
+            if (
+              allowPageRetreat &&
+              result.data.offset > 0 &&
+              result.data.items.length === 0 &&
+              result.data.total > 0
+            ) {
+              const retreatedOffset = computeRetreatedOffset(
+                result.data.total,
+                result.data.limit,
+              );
+              if (retreatedOffset !== result.data.offset) {
+                const retreatedFilters: CatalogFilters = {
+                  ...targetFilters,
+                  limit: result.data.limit,
+                  offset: retreatedOffset,
+                };
+                setActiveFilters(retreatedFilters);
+                setFilterDraft((prev) => ({
+                  ...prev,
+                  limit: retreatedFilters.limit,
+                  offset: retreatedOffset,
+                }));
+                return await executeLoad(
+                  retreatedFilters,
+                  preserveErrorBanner,
+                  false,
+                );
+              }
+            }
+
+            setPhotoLoadErrors({});
+            setCatalogState({
+              status: 'loaded',
+              items: result.data.items,
+              total: result.data.total,
+              limit: result.data.limit,
+              offset: result.data.offset,
+            });
+            return true;
+          }
+
+          setCatalogState({
+            status: 'error',
+            message: result.message,
+            httpStatus: result.httpStatus,
+          });
+          return false;
+        } catch (error) {
+          if (!isMountedRef.current || catalogListSeqRef.current !== seq) {
+            return false;
+          }
+          catalogListAbortRef.current = null;
+          if (error instanceof DOMException && error.name === 'AbortError') {
+            return false;
+          }
+          setCatalogState({
+            status: 'error',
+            message: 'Falha inesperada ao consultar a lista de camisas.',
+            httpStatus: null,
+          });
           return false;
         }
+      };
 
-        catalogListAbortRef.current = null;
-
-        if (result.ok) {
-          setPhotoLoadErrors({});
-          setCatalogState({ status: 'loaded', items: result.data });
-          return true;
-        }
-
-        setCatalogState({
-          status: 'error',
-          message: result.message,
-          httpStatus: result.httpStatus,
-        });
-        return false;
-      } catch (error) {
-        if (!isMountedRef.current || catalogListSeqRef.current !== seq) {
-          return false;
-        }
-        catalogListAbortRef.current = null;
-        if (error instanceof DOMException && error.name === 'AbortError') {
-          return false;
-        }
-        setCatalogState({
-          status: 'error',
-          message: 'Falha inesperada ao consultar a lista de camisas.',
-          httpStatus: null,
-        });
-        return false;
-      }
+      return executeLoad(
+        options?.filters ?? DEFAULT_CATALOG_FILTERS,
+        options?.preserveErrorBanner ?? false,
+        options?.allowPageRetreat ?? true,
+      );
     },
     [],
   );
@@ -806,7 +862,11 @@ export default function App() {
         return;
       }
 
-      const check = validateCatalogFilters(filterDraft);
+      const submittedDraft: CatalogFilters = {
+        ...filterDraft,
+        offset: 0,
+      };
+      const check = validateCatalogFilters(submittedDraft);
       if (!check.valid) {
         setFilterError(check.message);
         return;
@@ -854,6 +914,99 @@ export default function App() {
     resetCardPanels,
     uploadingPhotoId,
   ]);
+
+  const handlePageOffsetChange = useCallback(
+    async (nextOffset: number): Promise<void> => {
+      if (
+        catalogState.status === 'loading' ||
+        isSavingEdit ||
+        deletingId !== null ||
+        uploadingPhotoId !== null ||
+        removingPhotoId !== null ||
+        photoPreparingId !== null
+      ) {
+        return;
+      }
+
+      const nextFilters: CatalogFilters = {
+        ...activeFilters,
+        offset: Math.max(0, nextOffset),
+      };
+      const check = validateCatalogFilters(nextFilters);
+      if (!check.valid) {
+        setCatalogFeedback({ type: 'error', message: check.message });
+        return;
+      }
+
+      resetCardPanels();
+      setCatalogFeedback(null);
+      setActiveFilters(check.filters);
+      setFilterDraft((prev) => ({
+        ...prev,
+        limit: check.filters.limit,
+        offset: check.filters.offset,
+      }));
+      await loadCamisas({ filters: check.filters });
+    },
+    [
+      activeFilters,
+      catalogState.status,
+      deletingId,
+      isSavingEdit,
+      loadCamisas,
+      photoPreparingId,
+      removingPhotoId,
+      resetCardPanels,
+      uploadingPhotoId,
+    ],
+  );
+
+  const handlePageLimitChange = useCallback(
+    async (nextLimit: number): Promise<void> => {
+      if (
+        catalogState.status === 'loading' ||
+        isSavingEdit ||
+        deletingId !== null ||
+        uploadingPhotoId !== null ||
+        removingPhotoId !== null ||
+        photoPreparingId !== null
+      ) {
+        return;
+      }
+
+      const nextFilters: CatalogFilters = {
+        ...activeFilters,
+        limit: nextLimit,
+        offset: 0,
+      };
+      const check = validateCatalogFilters(nextFilters);
+      if (!check.valid) {
+        setCatalogFeedback({ type: 'error', message: check.message });
+        return;
+      }
+
+      resetCardPanels();
+      setCatalogFeedback(null);
+      setActiveFilters(check.filters);
+      setFilterDraft((prev) => ({
+        ...prev,
+        limit: check.filters.limit,
+        offset: 0,
+      }));
+      await loadCamisas({ filters: check.filters });
+    },
+    [
+      activeFilters,
+      catalogState.status,
+      deletingId,
+      isSavingEdit,
+      loadCamisas,
+      photoPreparingId,
+      removingPhotoId,
+      resetCardPanels,
+      uploadingPhotoId,
+    ],
+  );
 
   const handleCreateCamisa = useCallback(
     async (event: FormEvent<HTMLFormElement>): Promise<void> => {
@@ -1401,12 +1554,15 @@ export default function App() {
           setCatalogState((prev) =>
             prev.status === 'loaded'
               ? {
-                  status: 'loaded',
+                  ...prev,
                   items: leftPhotoFilter
                     ? prev.items.filter((item) => item.id !== camisa.id)
                     : prev.items.map((item) =>
                         item.id === camisa.id ? { ...item, tem_foto: true } : item,
                       ),
+                  total: leftPhotoFilter
+                    ? Math.max(0, prev.total - 1)
+                    : prev.total,
                 }
               : prev,
           );
@@ -1542,12 +1698,15 @@ export default function App() {
           setCatalogState((prev) =>
             prev.status === 'loaded'
               ? {
-                  status: 'loaded',
+                  ...prev,
                   items: leftPhotoFilter
                     ? prev.items.filter((item) => item.id !== camisa.id)
                     : prev.items.map((item) =>
                         item.id === camisa.id ? { ...item, tem_foto: false } : item,
                       ),
+                  total: leftPhotoFilter
+                    ? Math.max(0, prev.total - 1)
+                    : prev.total,
                 }
               : prev,
           );
@@ -1620,6 +1779,15 @@ export default function App() {
   const showClearFilterAction =
     hasActiveFilterOrSort(filterDraft) || filtersOrSortActive;
   const activeCriteriaSummary = formatActiveCriteriaSummary(activeFilters);
+  const catalogPagination =
+    catalogState.status === 'loaded'
+      ? getPaginationMetrics(
+          catalogState.total,
+          catalogState.limit,
+          catalogState.offset,
+          catalogState.items.length,
+        )
+      : null;
   const presentation = describeState(viewState);
   const resolvedResult =
     viewState.status === 'resolved' ? viewState.result : null;
@@ -1938,8 +2106,10 @@ export default function App() {
                 <div>
                   <h3 className="catalog-card-heading">Camisas cadastradas</h3>
                   <p className="catalog-list-count tabular-value">
-                    {catalogState.status === 'loaded'
-                      ? `${catalogState.items.length} ${catalogState.items.length === 1 ? 'registro encontrado' : 'registros encontrados'} · Ordem: ${ORDEM_CATALOGO_LABELS[activeFilters.ordem]} (máx. ${CATALOG_MAX_RESULTS} por consulta)`
+                    {catalogState.status === 'loaded' && catalogPagination
+                      ? catalogState.total === 0
+                        ? `0 registros encontrados · Ordem: ${ORDEM_CATALOGO_LABELS[activeFilters.ordem]}`
+                        : `Mostrando ${catalogPagination.rangeStart}–${catalogPagination.rangeEnd} de ${catalogState.total} ${catalogState.total === 1 ? 'registro' : 'registros'} · Página ${catalogPagination.currentPage} de ${catalogPagination.totalPages} · Ordem: ${ORDEM_CATALOGO_LABELS[activeFilters.ordem]}`
                       : catalogState.status === 'loading'
                         ? `Consultando ${activeListUrl}...`
                         : 'Consulta indisponível no momento'}
@@ -2120,9 +2290,9 @@ export default function App() {
 
                 <span id="catalogo-busca-ajuda" className="form-hint">
                   Combine busca textual (até {SEARCH_QUERY_MAX_LENGTH}{' '}
-                  caracteres), conservação, fotografia e ordenação. Clique em
-                  Aplicar filtros para consultar o banco (limite de{' '}
-                  {CATALOG_MAX_RESULTS} registros por consulta).
+                  caracteres), conservação, fotografia e ordenação. Aplicar
+                  filtros retorna à página 1 e navega por todo o acervo (
+                  {activeFilters.limit} itens por página).
                 </span>
                 {filterError && (
                   <span
@@ -2140,16 +2310,17 @@ export default function App() {
                   <span className="catalog-filter-text">
                     Critérios ativos:{' '}
                     <strong>{activeCriteriaSummary}</strong>
-                    {catalogState.status === 'loaded' && (
+                    {catalogState.status === 'loaded' && catalogPagination && (
                       <>
                         {' '}
                         <span aria-hidden="true">·</span>{' '}
                         <span className="tabular-value">
-                          {catalogState.items.length}{' '}
-                          {catalogState.items.length === 1
+                          {catalogState.total}{' '}
+                          {catalogState.total === 1
                             ? 'resultado'
                             : 'resultados'}{' '}
-                          (máx. {CATALOG_MAX_RESULTS})
+                          (página {catalogPagination.currentPage} de{' '}
+                          {catalogPagination.totalPages})
                         </span>
                       </>
                     )}
@@ -2222,24 +2393,41 @@ export default function App() {
                 catalogState.items.length === 0 && (
                   <div className="catalog-state-box">
                     <p className="catalog-state-title">
-                      {filtersAreNarrowing
-                        ? 'Nenhuma camisa encontrada para os filtros aplicados'
-                        : 'Nenhuma camisa cadastrada ainda'}
+                      {catalogState.total > 0
+                        ? 'Esta página não possui mais registros'
+                        : filtersAreNarrowing
+                          ? 'Nenhuma camisa encontrada para os filtros aplicados'
+                          : 'Nenhuma camisa cadastrada ainda'}
                     </p>
                     <p className="catalog-state-text">
-                      {filtersAreNarrowing
-                        ? `Nenhum registro no PostgreSQL corresponde à combinação atual (${activeCriteriaSummary}). Ajuste os critérios, clique em Aplicar filtros ou limpe os filtros para ver todo o catálogo.`
-                        : 'O banco PostgreSQL retornou uma lista vazia. Utilize o formulário ao lado para registrar a primeira camisa no catálogo real.'}
+                      {catalogState.total > 0
+                        ? `Existem ${catalogState.total} registros para a consulta atual, mas o deslocamento (offset ${catalogState.offset}) ficou além da última página.`
+                        : filtersAreNarrowing
+                          ? `Nenhum registro no PostgreSQL corresponde à combinação atual (${activeCriteriaSummary}). Ajuste os critérios, clique em Aplicar filtros ou limpe os filtros para ver todo o catálogo.`
+                          : 'O banco PostgreSQL retornou uma lista vazia. Utilize o formulário ao lado para registrar a primeira camisa no catálogo real.'}
                     </p>
-                    {filtersAreNarrowing && (
+                    {(catalogState.total > 0 || filtersAreNarrowing) && (
                       <div className="catalog-state-actions">
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          onClick={() => void handleClearFilters()}
-                        >
-                          Limpar filtros
-                        </button>
+                        {catalogState.total > 0 && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => void handlePageOffsetChange(0)}
+                            disabled={isCatalogLoading || isCatalogMutating}
+                          >
+                            Voltar para a primeira página
+                          </button>
+                        )}
+                        {filtersAreNarrowing && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => void handleClearFilters()}
+                            disabled={isCatalogLoading || isCatalogMutating}
+                          >
+                            Limpar filtros
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2805,6 +2993,22 @@ export default function App() {
                     })}
                   </ul>
                 )}
+
+              {catalogState.status === 'loaded' && catalogState.total > 0 && (
+                <Paginacao
+                  total={catalogState.total}
+                  limit={catalogState.limit}
+                  offset={catalogState.offset}
+                  itemCount={catalogState.items.length}
+                  disabled={isCatalogLoading || isCatalogMutating}
+                  onOffsetChange={(nextOffset) =>
+                    void handlePageOffsetChange(nextOffset)
+                  }
+                  onLimitChange={(nextLimit) =>
+                    void handlePageLimitChange(nextLimit)
+                  }
+                />
+              )}
             </div>
           </div>
         </section>

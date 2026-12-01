@@ -6,11 +6,19 @@ import type {
 } from '../types/health';
 
 export function isMockModeEnabled(): boolean {
-  return import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true';
+  return (
+    import.meta.env.DEV &&
+    import.meta.env.MODE === 'development' &&
+    import.meta.env.VITE_USE_MOCKS === 'true'
+  );
 }
 
 export async function resolveHealthService(): Promise<HealthService> {
-  if (import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === 'true') {
+  if (
+    import.meta.env.DEV &&
+    import.meta.env.MODE === 'development' &&
+    import.meta.env.VITE_USE_MOCKS === 'true'
+  ) {
     const { createMockHealthService } = await import('./mockClient');
     return createMockHealthService();
   }

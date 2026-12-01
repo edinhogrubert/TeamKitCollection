@@ -3,6 +3,10 @@ export const CLIENT_CAMISAS_TIMEOUT_MS = 8000;
 export const CLIENT_FOTO_TIMEOUT_MS = 15000;
 export const SEARCH_QUERY_MAX_LENGTH = 80;
 export const FOTO_MAX_BYTES = 2 * 1024 * 1024;
+export const MIN_PAGE_LIMIT = 1;
+export const DEFAULT_PAGE_LIMIT = 20;
+export const MAX_PAGE_LIMIT = 100;
+export const PAGE_LIMIT_OPTIONS = [20, 50, 100] as const;
 
 export const ALLOWED_FOTO_MIME_TYPES = ['image/jpeg', 'image/png'] as const;
 export type FotoMimeType = (typeof ALLOWED_FOTO_MIME_TYPES)[number];
@@ -49,6 +53,8 @@ export interface CatalogFilters {
   readonly conservacao: Conservacao | '';
   readonly foto: FotoFiltro | '';
   readonly ordem: OrdemCatalogo;
+  readonly limit: number;
+  readonly offset: number;
 }
 
 export const DEFAULT_CATALOG_FILTERS: CatalogFilters = {
@@ -56,6 +62,8 @@ export const DEFAULT_CATALOG_FILTERS: CatalogFilters = {
   conservacao: '',
   foto: '',
   ordem: 'recentes',
+  limit: DEFAULT_PAGE_LIMIT,
+  offset: 0,
 };
 
 export interface CamisaCreatePayload {
@@ -89,6 +97,13 @@ export interface CamisaItem {
   readonly conservacao: Conservacao;
   readonly created_at: string;
   readonly tem_foto: boolean;
+}
+
+export interface CamisaListPage {
+  readonly items: ReadonlyArray<CamisaItem>;
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
 }
 
 export type CamisasServiceErrorKind =

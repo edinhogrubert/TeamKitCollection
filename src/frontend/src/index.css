@@ -281,6 +281,7 @@ select {
   letter-spacing: -0.025em;
   line-height: 1.1;
   text-wrap: balance;
+  overflow-wrap: break-word;
   color: var(--text-primary);
 }
 
@@ -369,6 +370,7 @@ select {
 
 .catalog-form-card,
 .catalog-list-card {
+  min-width: 0;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: 12px;
@@ -609,7 +611,7 @@ select {
   margin: 1.25rem 0 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 1rem;
 }
 
@@ -718,6 +720,7 @@ select {
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .jersey-card-controls {
@@ -1053,7 +1056,7 @@ select {
   padding-top: 1.25rem;
   border-top: 1px solid var(--border-hairline);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 1.25rem;
 }
 
