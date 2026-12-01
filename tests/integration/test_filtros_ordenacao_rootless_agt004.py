@@ -224,7 +224,9 @@ class TestFiltrosOrdenacaoRootlessAGT004(unittest.TestCase):
             # Sem tabela 002: GET sem filtro de foto funciona; GET com filtro de foto falha de forma controlada (503).
             st_pre, body_pre, _ = _http_json("GET", f"{base_url}/v1/camisas?conservacao=nova&ordem=equipe_az")
             self.assertEqual(st_pre, 200)
-            self.assertEqual(body_pre, {"items": []})
+            self.assertEqual(
+                body_pre, {"items": [], "total": 0, "limit": 100, "offset": 0}
+            )
 
             for foto_val in ("com", "sem"):
                 st_nofoto, body_nofoto, raw_nofoto = _http_json(
@@ -370,7 +372,9 @@ class TestFiltrosOrdenacaoRootlessAGT004(unittest.TestCase):
                 f"{base_url}/v1/camisas?q=Gamma&conservacao=nova&foto=com",
             )
             self.assertEqual(st, 200)
-            self.assertEqual(body_none, {"items": []})
+            self.assertEqual(
+                body_none, {"items": [], "total": 0, "limit": 100, "offset": 0}
+            )
 
             # Valores inválidos retornam 422 estruturado.
             for invalid_qs in (

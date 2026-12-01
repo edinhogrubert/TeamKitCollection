@@ -208,7 +208,9 @@ class TestCamisasRootlessAGT004(unittest.TestCase):
             # Lista inicial vazia
             st_empty, body_empty, _ = _http_json("GET", f"{base_url}/v1/camisas")
             self.assertEqual(st_empty, 200)
-            self.assertEqual(body_empty, {"items": []})
+            self.assertEqual(
+                body_empty, {"items": [], "total": 0, "limit": 100, "offset": 0}
+            )
 
             # Validação 422 no POST e na busca ?q= > 80 chars
             for bad_payload in (

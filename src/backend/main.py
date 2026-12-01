@@ -130,6 +130,8 @@ def get_camisas(
     conservacao: ConservacaoLiteral | None = Query(default=None),
     foto: FotoFiltroLiteral | None = Query(default=None),
     ordem: OrdemLiteral = Query(default="recentes"),
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
 ):
     filtro = q.strip() if q is not None else None
     if filtro is not None and len(filtro) > 80:
@@ -144,14 +146,13 @@ def get_camisas(
             ],
         )
     try:
-        return CamisaListResponse(
-            items=listar_camisas(
-                limit=100,
-                q=filtro or None,
-                conservacao=conservacao,
-                foto=foto,
-                ordem=ordem,
-            )
+        return listar_camisas(
+            limit=limit,
+            offset=offset,
+            q=filtro or None,
+            conservacao=conservacao,
+            foto=foto,
+            ordem=ordem,
         )
     except Exception:
         return JSONResponse(status_code=503, content=_DB_UNAVAILABLE_API)

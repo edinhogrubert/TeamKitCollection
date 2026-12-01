@@ -42,9 +42,12 @@ class CamisaItem(BaseModel):
 
 
 class CamisaListResponse(BaseModel):
-    """Envelope de listagem do catálogo de camisas."""
+    """Envelope paginado de listagem do catálogo de camisas."""
 
     items: list[CamisaItem]
+    total: int
+    limit: int
+    offset: int
 
 
 def _row_to_camisa(row: tuple) -> CamisaItem:
@@ -98,14 +101,33 @@ def _execute_with_optional_fotos_table(
             return cursor.fetchall() if fetch_all else cursor.fetchone()
 
 
+def _fetch_paginated(
+    conn: psycopg.Connection,
+    count_sql: str,
+    select_sql: str,
+    filter_params: tuple,
+    limit: int,
+    offset: int,
+) -> tuple[int, list[tuple]]:
+    """Executa contagem filtrada e página ordenada na mesma transação."""
+    with conn.cursor() as cursor:
+        cursor.execute(count_sql, filter_params)
+        count_row = cursor.fetchone()
+        total = int(count_row[0]) if count_row is not None else 0
+        cursor.execute(select_sql, (*filter_params, limit, offset))
+        rows = cursor.fetchall()
+    return total, rows
+
+
 def listar_camisas(
     limit: int = 100,
+    offset: int = 0,
     q: str | None = None,
     conservacao: ConservacaoLiteral | None = None,
     foto: FotoFiltroLiteral | None = None,
     ordem: OrdemLiteral = "recentes",
-) -> list[CamisaItem]:
-    """Lista camisas aplicando filtros combinados (AND) e ordenação antes do LIMIT."""
+) -> CamisaListResponse:
+    """Lista camisas aplicando filtros combinados (AND), ordenação e paginação."""
     order_clause = _ORDER_BY_CLAUSES.get(ordem)
     if order_clause is None:
         raise ValueError("Ordenação inválida")
@@ -135,6 +157,12 @@ def listar_camisas(
     where_fotos = f"WHERE {' AND '.join(fotos_conditions)}" if fotos_conditions else ""
     where_base = f"WHERE {' AND '.join(base_conditions)}" if base_conditions else ""
 
+    count_sql = f"""
+        SELECT COUNT(*)
+        FROM camisas c
+        LEFT JOIN camisa_fotos f ON f.camisa_id = c.id
+        {where_fotos}
+    """
     sql = f"""
         SELECT
             c.id,
@@ -149,6 +177,12 @@ def listar_camisas(
         {where_fotos}
         ORDER BY {order_clause}
         LIMIT %s
+        OFFSET %s
+    """
+    count_sql_fallback = f"""
+        SELECT COUNT(*)
+        FROM camisas c
+        {where_base}
     """
     sql_fallback = f"""
         SELECT
@@ -163,24 +197,32 @@ def listar_camisas(
         {where_base}
         ORDER BY {order_clause}
         LIMIT %s
+        OFFSET %s
     """
-    query_params = (*params, limit)
+    filter_params = tuple(params)
 
     with get_connection() as conn:
         if foto is not None:
             # Filtro de foto exige tabela camisa_fotos (002); nunca silenciar tabela ausente.
-            with conn.cursor() as cursor:
-                cursor.execute(sql, query_params)
-                rows = cursor.fetchall()
-        else:
-            rows = _execute_with_optional_fotos_table(
-                conn,
-                sql,
-                sql_fallback,
-                query_params,
-                fetch_all=True,
+            total, rows = _fetch_paginated(
+                conn, count_sql, sql, filter_params, limit, offset
             )
-    return [_row_to_camisa(row) for row in rows]
+        else:
+            try:
+                total, rows = _fetch_paginated(
+                    conn, count_sql, sql, filter_params, limit, offset
+                )
+            except psycopg.errors.UndefinedTable:
+                conn.rollback()
+                total, rows = _fetch_paginated(
+                    conn, count_sql_fallback, sql_fallback, filter_params, limit, offset
+                )
+    return CamisaListResponse(
+        items=[_row_to_camisa(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 def atualizar_camisa(camisa_id: int, payload: CamisaCreate) -> CamisaItem | None:

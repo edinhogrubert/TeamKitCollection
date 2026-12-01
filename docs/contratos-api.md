@@ -41,13 +41,15 @@ Este documento é a fonte normativa do contrato HTTP/JSON; OpenAPI verifica ader
 - **Upstream `POST /v1/camisas`** (navegador mesma origem: `POST /api/v1/camisas`):
   - Corpo JSON com exatamente os quatro campos (`equipe`, `temporada`, `modelo`, `conservacao`). Campos desconhecidos e entradas inválidas retornam `HTTP 422` JSON estruturado, sem detalhes internos.
   - Sucesso: `HTTP 201 application/json` com o registro completo (`id`, `equipe`, `temporada`, `modelo`, `conservacao`, `created_at`).
-- **Upstream `GET /v1/camisas`** (navegador mesma origem: `GET /api/v1/camisas?q=...&conservacao=...&foto=...&ordem=...`):
+- **Upstream `GET /v1/camisas`** (navegador mesma origem: `GET /api/v1/camisas?q=...&conservacao=...&foto=...&ordem=...&limit=...&offset=...`):
   - `q` opcional: busca no banco por substring literal case-insensitive em `equipe`, `temporada` ou `modelo` (caracteres `%`, `_` e `\` tratados literalmente, não como curingas). `q` somente com espaços equivale a filtro ausente; máximo de `80` caracteres após `trim` (`HTTP 422` se exceder).
   - `conservacao` opcional: exatamente `nova`, `excelente`, `boa` ou `regular` (omissão = todas; outro valor retorna `HTTP 422`).
   - `foto` opcional: `com` ou `sem` (omissão = todas; outro valor retorna `HTTP 422`). Calculado no PostgreSQL via `camisa_fotos` (pré-requisito: migração `002_camisa_fotos.sql`; se ausente, `GET` sem `foto` preserva compatibilidade com `tem_foto=false` e `GET` com `foto` retorna erro controlado `HTTP 503`).
   - `ordem` opcional: `recentes` (`id DESC`, padrão), `antigas` (`id ASC`) ou `equipe_az` (`lower(equipe) ASC, id DESC`). Outro valor retorna `HTTP 422`.
-  - Todos os filtros são combinados por `AND` e ordenados no PostgreSQL **antes de `LIMIT 100`**, alcançando registros além dos primeiros `100` do catálogo.
-  - Sucesso: `HTTP 200 application/json` com `{"items": [...]}` (cada item inclui `tem_foto`), limite máximo inicial de `100` registros. Lista vazia `{"items": []}` é válida.
+  - `limit` opcional: inteiro `1..100` (padrão `100`; fora do intervalo ou não inteiro retorna `HTTP 422`).
+  - `offset` opcional: inteiro `>= 0` (padrão `0`; negativo ou não inteiro retorna `HTTP 422`).
+  - Todos os filtros são combinados por `AND` e ordenados no PostgreSQL **antes da paginação (`LIMIT`/`OFFSET`)**, alcançando todo o acervo além dos primeiros `100` registros.
+  - Sucesso: `HTTP 200 application/json` com `{"items": [...], "total": N, "limit": L, "offset": O}` (cada item inclui `tem_foto`; `total` é a contagem filtrada total no banco). Lista vazia `{"items": [], "total": ..., "limit": ..., "offset": ...}` é válida.
 - **Upstream `PUT /v1/camisas/{id}`** (navegador mesma origem: `PUT /api/v1/camisas/{id}`):
   - Substituição dos quatro campos obrigatórios (`equipe`, `temporada`, `modelo`, `conservacao`) com mesmas restrições e `extra="forbid"` do cadastro.
   - Sucesso: `HTTP 200 application/json` com o registro atualizado, preservando `id` e `created_at`.
