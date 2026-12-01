@@ -1,5 +1,7 @@
 # PROJETO — Controle de Evolução
 
+**Regra vigente para instalações e operações:** aplicar a diretriz de HUMAN-001 em [AGENTS.md](../AGENTS.md). Docker, instalações, aquisição e testes funcionais não são proibidos por categoria: dependem de solicitação pelo canal oficial ao AGT-001 e aprovação de HUMAN-001, seguida de liberação delimitada pelo coordenador. Autorizações podem abranger o ciclo inteiro; sem autorização aplicável, solicitar complemento. Registros históricos não são alterados, nem há ampliação automática de escopo.
+
 **Projeto:** TeamKitCollection  
 **Identificação:** M1-REVISAO  
 **Estado:** EM_ANDAMENTO  
@@ -56,7 +58,7 @@ Uma etapa somente poderá ser marcada como `CONCLUÍDO` quando sua entrega estiv
 
 ## Prioridade atual de produto — reestruturação TKC-0019
 
-**Direção aprovada documentalmente:** nova distribuição funcional em [ATRIBUICOES.md](equipe/ATRIBUICOES.md), arquitetura portátil e interface HTTP em [docs/arquitetura.md](../docs/arquitetura.md) e [docs/contratos-api.md](../docs/contratos-api.md). Pareceres P01–P04 e decisão da liderança/humana em [TKC-0019](tarefas/TKC-0019.md). Autonomia ampliada ainda não vigente; proposta normativa e verificação de isolamento antes da execução local ampliada, sem permitir Docker ou VM por agentes nesta revisão.
+**Direção aprovada documentalmente:** nova distribuição funcional em [ATRIBUICOES.md](equipe/ATRIBUICOES.md), arquitetura portátil e interface HTTP em [docs/arquitetura.md](../docs/arquitetura.md) e [docs/contratos-api.md](../docs/contratos-api.md). Pareceres P01–P04 e decisão da liderança/humana em [TKC-0019](tarefas/TKC-0019.md). Registro histórico da TKC-0019; a diretriz vigente de HUMAN-001 de 30/11/2026 permite autorizar Docker, instalações e testes nos ambientes de desenvolvimento pelo fluxo AGT-001/HUMAN-001, sem acesso automático à VM.
 
 **Próximo avanço de produto:** primeiro incremento frontend de estado do sistema (fontes portáteis e mocks de desenvolvimento; execução conforme autorização e capacidade efetiva). Em paralelo apenas se não houver conflito de escopo ou dependência e houver decisão aplicável, preparar aquisição humana mínima de evidência do backend para desbloquear TKC-0018; BE-001/002/003 permanecem pendentes da evidência e autorizações próprias. A integração na VM é exclusiva de HUMAN-001 e depende de revisão e procedimento versionado. Nenhuma promoção de M1-REVISAO, M3-02, M4-01 ou demais marcos. O quadro macro acima permanece inalterado; estado por tarefa no índice. Avaliar a reorganização após dois incrementos reais, sem piloto administrativo adicional.
 

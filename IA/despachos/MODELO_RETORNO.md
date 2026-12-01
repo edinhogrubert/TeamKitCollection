@@ -1,6 +1,10 @@
 # MODELO — Parecer, log e retorno (não é resultado real)
 
+**Regra vigente para instalações e operações:** aplicar a diretriz de HUMAN-001 em [AGENTS.md](../../AGENTS.md). Docker, instalações, aquisição e testes funcionais não são proibidos por categoria: dependem de solicitação pelo canal oficial ao AGT-001 e aprovação de HUMAN-001, seguida de liberação delimitada pelo coordenador. Autorizações podem abranger o ciclo inteiro; sem autorização aplicável, solicitar complemento. Registros históricos não são alterados, nem há ampliação automática de escopo.
+
 **Não preencher retrospectivamente como evidência verificada.** Na fase de viabilidade, publicar `IA/despachos/retornos/TKC-PAR-XXXX.md` com capacidade declarada, riscos, plano, dependências, alternativas e verificação `L0/L1`, **sem alterações operacionais**. Na fase autorizada, criar log de execução em `IA/despachos/logs/TKC-EXE-XXXX.md`, anexando eventos; publicar retorno em `IA/despachos/retornos/TKC-RET-XXXX.md`. Ambos devem mencionar `claim_id` específico (nova tentativa exige nova identidade, sem sobrescrever tentativa anterior).
+
+**Necessidade operacional adicional:** registrar instalação/comando/teste requerido, ambiente, justificativa, custo, origem e limites; encaminhar por referência a AGT-001 para decisão de HUMAN-001. Não solicitar novamente o que já foi autorizado.
 
 ## Identificação
 - task_id: PENDENTE

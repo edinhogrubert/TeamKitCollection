@@ -1,5 +1,7 @@
 # Caixa de despachos multiagente — COM-002
 
+**Regra vigente para instalações e operações:** aplicar a diretriz de HUMAN-001 em [AGENTS.md](../../AGENTS.md). Docker, instalações, aquisição e testes funcionais não são proibidos por categoria: dependem de solicitação pelo canal oficial ao AGT-001 e aprovação de HUMAN-001, seguida de liberação delimitada pelo coordenador. Autorizações podem abranger o ciclo inteiro; sem autorização aplicável, solicitar complemento. Registros históricos não são alterados, nem há ampliação automática de escopo.
+
 **Estado:** PROTOCOLO DOCUMENTAL, SEM CONSUMIDOR AUTOMÁTICO INSTALADO  
 **Origem de autoridade:** `AGENTS.md`, `IA/PROJETO.md`, `IA/regras/constituicao.md`, `IA/regras/seguranca.md` e `IA/regras/comunicacao.md` (COM-001)  
 **Revisão documental COM-DOC-20261127-C01 — ENTREGUE:** AGT-001, autorização HUMAN-001 para esta revisão pontual. Reivindicação confirmada na `main` em `b3b6ee548c4dc8cc792d9437d3bf415ccca8673b`. Atualizados somente os cinco arquivos normativos/modelos autorizados. Verificação de publicação, consistência e diff por AGT-001; auditoria independente não realizada. Não constitui autorização de código, infraestrutura nem de execução de tarefa alheia.

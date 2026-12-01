@@ -1,5 +1,7 @@
 # PAINEL — TeamKitCollection (fotografia histórica e handoff de liderança)
 
+**Regra vigente para instalações e operações:** aplicar a diretriz de HUMAN-001 em [AGENTS.md](../../AGENTS.md). Docker, instalações, aquisição e testes funcionais não são proibidos por categoria: dependem de solicitação pelo canal oficial ao AGT-001 e aprovação de HUMAN-001, seguida de liberação delimitada pelo coordenador. Autorizações podem abranger o ciclo inteiro; sem autorização aplicável, solicitar complemento. Registros históricos não são alterados, nem há ampliação automática de escopo.
+
 **Conferido em:** 2026-11-27, `main` `355be18e5c9cbd1bdbd44011ee536c0ae45b4ea6` (base da reconciliação; publicação do parecer neste mesmo avanço; revalidar HEAD atual a cada consulta).  
 **Tipo:** fotografia documental histórica **DESATUALIZADA**; não é fonte de estado atual, monitoramento automático ou presença em tempo real. O contrato de continuidade no handoff abaixo é diretriz humana vigente; as demais propostas do piloto não foram adotadas automaticamente.  
 **Fonte primária:** `IA/tarefas/indice.md`, registros `IA/tarefas/TKC-XXXX.md`, despachos e commits. Se painel e registro divergirem, conferir evidência remota e sinalizar conflito; não escolher silenciosamente.  

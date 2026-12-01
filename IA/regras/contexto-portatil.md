@@ -1,5 +1,7 @@
 # Protocolo de Contexto Portátil — IA
 
+**Regra vigente para instalações e operações:** aplicar a diretriz de HUMAN-001 em [AGENTS.md](../../AGENTS.md). Docker, instalações, aquisição e testes funcionais não são proibidos por categoria: dependem de solicitação pelo canal oficial ao AGT-001 e aprovação de HUMAN-001, seguida de liberação delimitada pelo coordenador. Autorizações podem abranger o ciclo inteiro; sem autorização aplicável, solicitar complemento. Registros históricos não são alterados, nem há ampliação automática de escopo.
+
 **Identificador:** CTX-001  
 **Versão:** 0.1.0  
 **Estado:** DOCUMENTADO — ensaio externo textual MEDIADO aprovado; auditoria independente e validação operacional pendentes  

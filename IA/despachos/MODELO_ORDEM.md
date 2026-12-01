@@ -1,5 +1,7 @@
 # MODELO — Ordem multiagente (não executável)
 
+**Regra vigente para instalações e operações:** aplicar a diretriz de HUMAN-001 em [AGENTS.md](../../AGENTS.md). Docker, instalações, aquisição e testes funcionais não são proibidos por categoria: dependem de solicitação pelo canal oficial ao AGT-001 e aprovação de HUMAN-001, seguida de liberação delimitada pelo coordenador. Autorizações podem abranger o ciclo inteiro; sem autorização aplicável, solicitar complemento. Registros históricos não são alterados, nem há ampliação automática de escopo.
+
 **NÃO É UMA TAREFA AUTORIZADA.** Copiar para `IA/despachos/ordens/TKC-REQ-XXXX.md` (pedido de viabilidade L0/L1) ou `TKC-AUT-XXXX.md` (proposta pendente), conforme COM-002. O humano transporta somente a referência.
 
 | Campo | Valor a preencher |
@@ -18,6 +20,7 @@
 | documentation_scope_paths | PENDENTE — informar caminhos exatos de tarefa, linha do índice, log/checkpoints, parecer/retorno e impedimentos aplicáveis; nunca incluir outras tarefas por padrão |
 | git_read_write_capability | A CONFIRMAR pelo destinatário no recebimento; permissão técnica não substitui autorização |
 | dependencies / claim_conflicts | PENDENTE |
+| operations / installations / functional_tests | Indicar ambiente, instalações, Docker, builds, testes e reexecuções necessários, origem, risco, custo e limites; solicitar aprovação de HUMAN-001 via AGT-001 para o ciclo inteiro quando possível. Não proibir por categoria. |
 | feasibility_report_ref / acceptance_criteria | PENDENTE — autorização de execução exige parecer anterior, quando aplicável |
 | required_checks | PENDENTE — comandos, critérios e evidências reproduzíveis conforme função |
 | revision / published_order_sha | PENDENTE — revisão da ordem e SHA completo resolvido após publicação (não antecipar hash próprio) |
