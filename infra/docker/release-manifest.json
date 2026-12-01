@@ -25,7 +25,7 @@
     "files": {
       "install.sh": "78cf6c5aa1cf3b695cb4c6ff801e6d2a4ce350c90921434dd030109bcefe6f5d",
       "infra/docker/docker-compose.release.yml": "006472ed4190a54aa842fa4139c3da8d399460b3f63172e861dddfb8bf229570",
-      "infra/docker/Dockerfile.frontend": "069dae73f9a03de27509a1196ba40deb18c59eda08e32d8cfc97c05030461d42",
+      "infra/docker/Dockerfile.frontend": "3acdbbd63e1989d3335e6bd4271bffb4c5ba675db30a358a7df7b7eb3d84f954",
       "infra/docker/Dockerfile.backend": "954f91ffb3950ff819c5e8458eca86f15129009b27353cd30b5be0b7252088da",
       "infra/docker/gateway.conf": "b501ebc4a7c503a41cb4f9caa967e367caccb6a43c9eac54e6d6ab67f30a73dd",
       "infra/docker/.env.release.example": "da90e0e6113bda59ecc448bf8aba8cca1cecc1ca2f81e37c4b7c079ec4c110e2",
