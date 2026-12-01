@@ -121,11 +121,18 @@ http_status() {
 }
 
 readiness() {
-  local response binding status schema
+  local response binding status schema attempt
   TMP_DIR="${TMP_DIR:-$(mktemp -d)}"
   response="$TMP_DIR/health.json"
 
-  status="$(http_status GET "http://127.0.0.1:$PORT/api/health" "$response")"
+  status="000"
+  for attempt in $(seq 1 60); do
+    if status="$(http_status GET "http://127.0.0.1:$PORT/api/health" "$response" 2>/dev/null)" \
+      && [[ "$status" == "200" ]]; then
+      break
+    fi
+    sleep 1
+  done
   [[ "$status" == "200" ]] || die "GET /api/health retornou HTTP $status."
   jq -e '.status == "ok" and .database == "up"' "$response" >/dev/null \
     || die 'Contrato de /api/health divergente.'
