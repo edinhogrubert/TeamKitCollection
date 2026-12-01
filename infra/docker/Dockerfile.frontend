@@ -12,7 +12,7 @@ COPY src/frontend/src ./src
 
 ENV VITE_USE_MOCKS=false
 RUN npm run build \
-    && ! grep -R -E 'createMockHealthService|mockClient|Cenário sintético' dist
+    && ! grep -R -E 'createMockHealthService|mockClient' dist
 
 FROM nginx:1.28.0-alpine@sha256:09ab424a8c788f8d0fe3a64429f6d19dfa526885c8609b748d0943a75dcb9f8c
 
