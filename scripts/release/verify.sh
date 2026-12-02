@@ -121,7 +121,7 @@ http_status() {
 }
 
 readiness() {
-  local response binding status schema attempt
+  local response binding status schema attempt container_id
   TMP_DIR="${TMP_DIR:-$(mktemp -d)}"
   response="$TMP_DIR/health.json"
 
@@ -145,12 +145,16 @@ readiness() {
   [[ "$schema" == "true" ]] || die 'Readiness de schema não confirmou as tabelas 001/002.'
   ok 'Schema 001/002 confirmado no PostgreSQL.'
 
-  if binding="$(compose port backend 8000 2>/dev/null)" && [[ -n "$binding" ]]; then
-    die "Backend publicado indevidamente no host: $binding"
-  fi
-  if binding="$(compose port postgres 5432 2>/dev/null)" && [[ -n "$binding" ]]; then
-    die "PostgreSQL publicado indevidamente no host: $binding"
-  fi
+  container_id="$(compose ps -q backend)"
+  [[ -n "$container_id" ]] || die 'Contêiner backend não encontrado.'
+  "${DOCKER[@]}" inspect "$container_id" \
+    | jq -e '.[0].HostConfig.PortBindings | ([.[]?] | all(. == null))' >/dev/null \
+    || die 'Backend publicado indevidamente no host.'
+  container_id="$(compose ps -q postgres)"
+  [[ -n "$container_id" ]] || die 'Contêiner PostgreSQL não encontrado.'
+  "${DOCKER[@]}" inspect "$container_id" \
+    | jq -e '.[0].HostConfig.PortBindings | ([.[]?] | all(. == null))' >/dev/null \
+    || die 'PostgreSQL publicado indevidamente no host.'
   binding="$(compose port gateway 8080)"
   [[ "$binding" == "127.0.0.1:$PORT" ]] || die "Binding do gateway divergente: ${binding:-ausente}"
   ok "Somente o gateway está publicado em 127.0.0.1:$PORT."

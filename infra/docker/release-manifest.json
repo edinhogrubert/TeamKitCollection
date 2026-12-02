@@ -32,7 +32,7 @@
       "scripts/release/backup.sh": "2013b0a18b1acba08bf601421034f3abc63a7cba09811c38a666bb86d43e2673",
       "scripts/release/migrate.sh": "482af129d7446ddd6b1fee06ab6f9ec4e3878b1bfafb1b659566547626918546",
       "scripts/release/restore.sh": "9dc03f1f07b17f2a9d5cdd85203eeacc971494611dedf4dc4ebfe825ad475a7b",
-      "scripts/release/verify.sh": "77aec76628dc9fb7a1464a854a61a50a0c407b8fa768d91d6a5824810b56a783",
+      "scripts/release/verify.sh": "eaac8f835cc2bb62f034e4b36d6ca290f91e3cd7187bc647bc5d8f66e587c038",
       "src/backend/__init__.py": "b2b14cca5116609f94f2f86c460afdcc8fde7e3089be61e6bd233d79cb6dd1ef",
       "src/backend/camisas.py": "49de40d629f50d9defb768fa768c35670c7fe4cd99084d329d0d50c4ced8a1c6",
       "src/backend/config.py": "ea1456c67559d300ab7d4e02b3c561b087365724a6e6628f4f2e22d6a21bc489",
