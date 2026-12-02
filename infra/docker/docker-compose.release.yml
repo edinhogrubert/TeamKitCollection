@@ -116,6 +116,7 @@ services:
       - "127.0.0.1:${TKC_GATEWAY_PORT:-4173}:8080"
     networks:
       - edge
+      - ingress
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
       interval: 5s
@@ -136,6 +137,9 @@ services:
       org.teamkitcollection.environment: release
 
 networks:
+  ingress:
+    labels:
+      org.teamkitcollection.environment: release
   edge:
     internal: true
     labels:
