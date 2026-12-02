@@ -156,15 +156,8 @@ actual_metrics="$(compose exec -T postgres psql \
 
 new_id="$(compose exec -T postgres psql \
   --no-psqlrc --tuples-only --no-align --set=ON_ERROR_STOP=1 \
-  --username=tkc_app --dbname=teamkitcollection --command="
-    WITH inserted AS (
-      INSERT INTO public.camisas (equipe, temporada, modelo, conservacao)
-      VALUES ('TKC-RESTORE-SEQUENCE-CHECK', '2026', 'Sintético', 'nova')
-      RETURNING id
-    ), deleted AS (
-      DELETE FROM public.camisas WHERE id = (SELECT id FROM inserted) RETURNING id
-    )
-    SELECT id FROM deleted;")"
+  --username=tkc_app --dbname=teamkitcollection \
+  --command="SELECT nextval('public.camisas_id_seq');")"
 [[ "$new_id" =~ ^[1-9][0-9]*$ ]] && ((new_id > expected_max_id)) \
   || die 'Sequência restaurada não gerou ID novo válido.'
 

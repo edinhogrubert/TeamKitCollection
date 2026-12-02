@@ -31,7 +31,7 @@
       "infra/docker/.env.release.example": "da90e0e6113bda59ecc448bf8aba8cca1cecc1ca2f81e37c4b7c079ec4c110e2",
       "scripts/release/backup.sh": "2013b0a18b1acba08bf601421034f3abc63a7cba09811c38a666bb86d43e2673",
       "scripts/release/migrate.sh": "482af129d7446ddd6b1fee06ab6f9ec4e3878b1bfafb1b659566547626918546",
-      "scripts/release/restore.sh": "9dc03f1f07b17f2a9d5cdd85203eeacc971494611dedf4dc4ebfe825ad475a7b",
+      "scripts/release/restore.sh": "100e3c3506b3537b65c1279b16ec2bc21b62a0e9e2f6d86ae4b84bfad0920511",
       "scripts/release/verify.sh": "eaac8f835cc2bb62f034e4b36d6ca290f91e3cd7187bc647bc5d8f66e587c038",
       "src/backend/__init__.py": "b2b14cca5116609f94f2f86c460afdcc8fde7e3089be61e6bd233d79cb6dd1ef",
       "src/backend/camisas.py": "49de40d629f50d9defb768fa768c35670c7fe4cd99084d329d0d50c4ced8a1c6",
